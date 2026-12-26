@@ -1,0 +1,188 @@
+import 'dart:math';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:pinta_game/game/core/pinta_config.dart';
+import 'package:pinta_game/game/core/pinta_mode_controller.dart';
+import 'package:pinta_game/game/core/pinta_player_state.dart';
+import 'package:pinta_game/game/core/round_controller.dart';
+import 'package:pinta_game/ui/hud/pinta_hud_data.dart';
+import 'package:pinta_game/ui/hud/pinta_hud_overlay.dart';
+
+RoundController crearRonda(List<PintaPlayerState> players) {
+  return RoundController(
+    mode: const PintaModeController(
+      PintaVariantConfig(variant: PintaVariant.clasica),
+    ),
+    players: players,
+    qualifyTarget: 2,
+    rng: Random(1),
+  );
+}
+
+void main() {
+  group('PintaHudData.fromRound', () {
+    late List<PintaPlayerState> players;
+    late RoundController round;
+    late PintaPlayerState local;
+
+    setUp(() {
+      players = List.generate(4, (i) => PintaPlayerState(id: 'p$i'));
+      round = crearRonda(players);
+      for (final p in players) {
+        p.isIt = false;
+      }
+      local = players[0];
+    });
+
+    test('copia reloj, vivos, cupo y fase', () {
+      final d = PintaHudData.fromRound(round, local);
+      expect(d.timeRemaining, 75);
+      expect(d.countdownRemaining, 3);
+      expect(d.alive, 4);
+      expect(d.qualifyTarget, 2);
+      expect(d.phase, RoundPhase.countdown);
+      expect(d.health, 100);
+    });
+
+    test('rol escapa por defecto', () {
+      expect(PintaHudData.fromRound(round, local).role, HudRole.escapa);
+    });
+
+    test('rol laLlevas', () {
+      local.isIt = true;
+      expect(PintaHudData.fromRound(round, local).role, HudRole.laLlevas);
+    });
+
+    test('rol enBoli', () {
+      local.isInBoli = true;
+      expect(PintaHudData.fromRound(round, local).role, HudRole.enBoli);
+    });
+
+    test('rol eliminado tiene prioridad', () {
+      local
+        ..isIt = true
+        ..isEliminated = true;
+      expect(PintaHudData.fromRound(round, local).role, HudRole.eliminado);
+    });
+
+    test('localQualified solo con ronda terminada y jugador vivo', () {
+      const jugando = PintaHudData(phase: RoundPhase.playing);
+      const gano = PintaHudData(phase: RoundPhase.finished);
+      const perdio = PintaHudData(
+        phase: RoundPhase.finished,
+        role: HudRole.eliminado,
+      );
+      expect(jugando.localQualified, isFalse);
+      expect(gano.localQualified, isTrue);
+      expect(perdio.localQualified, isFalse);
+    });
+  });
+
+  group('PintaHudOverlay', () {
+    late ValueNotifier<PintaHudData> hud;
+    late int saltos;
+    late int dives;
+    late int reinicios;
+
+    Future<void> montar(WidgetTester tester, PintaHudData data) async {
+      hud = ValueNotifier(data);
+      saltos = 0;
+      dives = 0;
+      reinicios = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: PintaHudOverlay(
+              hud: hud,
+              onJump: () => saltos++,
+              onDive: () => dives++,
+              onRestart: () => reinicios++,
+            ),
+          ),
+        ),
+      );
+    }
+
+    testWidgets('muestra el rol, el reloj y los vivos', (tester) async {
+      await montar(
+        tester,
+        const PintaHudData(
+          role: HudRole.laLlevas,
+          phase: RoundPhase.playing,
+          timeRemaining: 42.3,
+          alive: 6,
+          qualifyTarget: 4,
+        ),
+      );
+      expect(find.text('TÚ LA LLEVAS'), findsOneWidget);
+      expect(find.text('43 s'), findsOneWidget);
+      expect(find.text('Vivos 6 / 4'), findsOneWidget);
+    });
+
+    testWidgets('muestra cada etiqueta de rol', (tester) async {
+      await montar(
+        tester,
+        const PintaHudData(role: HudRole.enBoli, phase: RoundPhase.playing),
+      );
+      expect(find.text('EN BOLI'), findsOneWidget);
+
+      hud.value = const PintaHudData(
+        role: HudRole.escapa,
+        phase: RoundPhase.playing,
+      );
+      await tester.pump();
+      expect(find.text('ESCAPA'), findsOneWidget);
+
+      hud.value = const PintaHudData(
+        role: HudRole.eliminado,
+        phase: RoundPhase.playing,
+      );
+      await tester.pump();
+      expect(find.text('ELIMINADO'), findsOneWidget);
+    });
+
+    testWidgets('muestra la cuenta regresiva redondeada hacia arriba', (
+      tester,
+    ) async {
+      await montar(
+        tester,
+        const PintaHudData(
+          phase: RoundPhase.countdown,
+          countdownRemaining: 2.4,
+        ),
+      );
+      expect(find.text('3'), findsOneWidget);
+    });
+
+    testWidgets('los botones SALTO y DIVE disparan sus acciones', (
+      tester,
+    ) async {
+      await montar(tester, const PintaHudData(phase: RoundPhase.playing));
+      await tester.tap(find.text('SALTO'));
+      await tester.tap(find.text('DIVE'));
+      expect(saltos, 1);
+      expect(dives, 1);
+    });
+
+    testWidgets('al clasificar ofrece jugar de nuevo', (tester) async {
+      await montar(tester, const PintaHudData(phase: RoundPhase.finished));
+      expect(find.text('¡CLASIFICASTE!'), findsOneWidget);
+      await tester.tap(find.text('Jugar de nuevo'));
+      expect(reinicios, 1);
+    });
+
+    testWidgets('al quedar eliminado lo informa', (tester) async {
+      await montar(
+        tester,
+        const PintaHudData(
+          phase: RoundPhase.finished,
+          role: HudRole.eliminado,
+        ),
+      );
+      expect(find.text('QUEDASTE FUERA'), findsOneWidget);
+      expect(find.text('¡CLASIFICASTE!'), findsNothing);
+    });
+  });
+}
