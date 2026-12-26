@@ -1,0 +1,16 @@
+class PintaPlayerState {
+  PintaPlayerState({required this.id, this.health = 100});
+
+  final String id;
+
+  bool isIt = false;
+  bool isEliminated = false;
+  bool isInBoli = false;
+  double immunityTimer = 0;
+  double boliRemaining = 0;
+  double boliCooldown = 0;
+  double health;
+
+  bool get canBeTagged =>
+      !isIt && !isEliminated && !isInBoli && immunityTimer <= 0;
+}
