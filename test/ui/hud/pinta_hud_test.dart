@@ -286,4 +286,41 @@ void main() {
     expect(d.variant, PintaVariant.clasica);
     expect(d.roundDuration, 75);
   });
+
+  testWidgets('congelado: lo informa y esconde los botones', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PintaHudOverlay(
+            hud: ValueNotifier(
+              const PintaHudData(
+                phase: RoundPhase.playing,
+                role: HudRole.congelado,
+              ),
+            ),
+            onJump: () {},
+            onDive: () {},
+          ),
+        ),
+      ),
+    );
+    expect(find.text('¡CONGELADO!'), findsOneWidget);
+    expect(find.text('SALTO'), findsNothing);
+  });
+
+  test('fromRound marca congelado y cuenta solo sobrevivientes', () {
+    final players = List.generate(4, (i) => PintaPlayerState(id: 'p$i'));
+    final round = RoundController(
+      mode: PintaModeController.forVariant(
+        const PintaVariantConfig(variant: PintaVariant.congelada),
+      ),
+      players: players,
+      qualifyTarget: 2,
+      rng: Random(1),
+    );
+    players[0].isFrozen = true;
+    final d = PintaHudData.fromRound(round, players[0]);
+    expect(d.role, HudRole.congelado);
+    expect(d.alive, 3);
+  });
 }

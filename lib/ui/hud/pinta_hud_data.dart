@@ -2,7 +2,7 @@ import '../../game/core/pinta_config.dart';
 import '../../game/core/pinta_player_state.dart';
 import '../../game/core/round_controller.dart';
 
-enum HudRole { laLlevas, enBoli, escapa, eliminado }
+enum HudRole { laLlevas, enBoli, escapa, congelado, eliminado }
 
 /// Snapshot inmutable de lo que el HUD necesita dibujar.
 class PintaHudData {
@@ -28,6 +28,8 @@ class PintaHudData {
     final HudRole role;
     if (local == null || local.isEliminated) {
       role = HudRole.eliminado;
+    } else if (local.isFrozen) {
+      role = HudRole.congelado;
     } else if (local.isIt) {
       role = HudRole.laLlevas;
     } else if (local.isInBoli) {
@@ -40,7 +42,7 @@ class PintaHudData {
       health: local?.health ?? 0,
       timeRemaining: round.timeRemaining,
       countdownRemaining: round.countdownRemaining,
-      alive: round.aliveCount,
+      alive: round.survivorCount,
       qualifyTarget: round.qualifyTarget,
       phase: round.phase,
       variant: round.mode.config.variant,

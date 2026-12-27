@@ -143,4 +143,38 @@ void main() {
       expect(p.triggerDive(), isFalse);
     });
   });
+
+  group('congelado', () {
+    test('no se mueve aunque tenga entrada', () {
+      final p = crear(state: PintaPlayerState(id: 'a')..isFrozen = true)
+        ..moveInput.setValues(1, 0);
+      p.update(1);
+      expect(p.position.x, closeTo(100, 0.01));
+      expect(p.velocity.length, 0);
+    });
+
+    test('no salta ni hace dive', () {
+      final p = crear(state: PintaPlayerState(id: 'a')..isFrozen = true);
+      expect(p.triggerJump(), isFalse);
+      expect(p.triggerDive(), isFalse);
+    });
+
+    test('si lo congelan en el aire queda en el suelo', () {
+      final p = crear()..triggerJump();
+      simular(p, 0.1);
+      expect(p.isAirborne, isTrue);
+      p.state.isFrozen = true;
+      p.update(1 / 60);
+      expect(p.zHeight, 0);
+    });
+
+    test('al descongelarse vuelve a correr', () {
+      final p = crear(state: PintaPlayerState(id: 'a')..isFrozen = true)
+        ..moveInput.setValues(1, 0);
+      p.update(0.5);
+      p.state.isFrozen = false;
+      p.update(0.5);
+      expect(p.position.x, closeTo(230, 0.01));
+    });
+  });
 }

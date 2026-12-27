@@ -6,11 +6,14 @@ class PintaPlayerState {
   bool isIt = false;
   bool isEliminated = false;
   bool isInBoli = false;
+
+  /// Pinta congelada: no se mueve hasta que un compañero lo descongele.
+  bool isFrozen = false;
   double immunityTimer = 0;
   double boliRemaining = 0;
   double boliCooldown = 0;
   double health;
 
   bool get canBeTagged =>
-      !isIt && !isEliminated && !isInBoli && immunityTimer <= 0;
+      !isIt && !isEliminated && !isInBoli && !isFrozen && immunityTimer <= 0;
 }

@@ -68,8 +68,8 @@ void main() {
     });
 
     test('en mitosis el que pinta sigue llevándola', () {
-      const mitosis = PintaModeController(
-        PintaVariantConfig(variant: PintaVariant.mitosis),
+      final mitosis = PintaModeController.forVariant(
+        const PintaVariantConfig(variant: PintaVariant.mitosis),
       );
       final a = PintaPlayerState(id: 'a')..isIt = true;
       final b = PintaPlayerState(id: 'b');
