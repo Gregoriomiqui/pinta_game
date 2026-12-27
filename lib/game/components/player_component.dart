@@ -29,6 +29,8 @@ class PlayerComponent extends PositionComponent {
   static const Color _itColor = Color(0xFFE53935);
   static const Color _itRingColor = Color(0x73FF5252);
   static const Color _safeRingColor = Color(0x9940C4FF);
+  static const Color _attackerRingColor = Color(0xCCFB8C00);
+  static const Color _defenderRingColor = Color(0xCC66BB6A);
   static const Color _frozenColor = Color(0xFFB3E5FC);
   static const Color _frozenRingColor = Color(0xFFE1F5FE);
   static const Color _shadowColor = Color(0x40000000);
@@ -68,6 +70,9 @@ class PlayerComponent extends PositionComponent {
       fontWeight: FontWeight.bold,
     ),
   );
+
+  /// Hacia dónde mira (magnitud 1).
+  Vector2 get facing => _facing;
 
   bool get isAirborne => zHeight > 0;
   bool get isDiving => _diveTimer > 0;
@@ -192,8 +197,14 @@ class PlayerComponent extends PositionComponent {
       _drawRing(canvas, center, bodyRadius + 7, _frozenRingColor, 4);
     } else if (state.isIt) {
       _drawRing(canvas, center, bodyRadius + 7, _itRingColor, 4);
-    } else if (state.isInBoli || state.immunityTimer > 0) {
+    } else if (state.isInBoli ||
+        state.isOnSafeColor ||
+        state.immunityTimer > 0) {
       _drawRing(canvas, center, bodyRadius + 6, _safeRingColor, 3);
+    } else if (state.team == TeamId.atacantes) {
+      _drawRing(canvas, center, bodyRadius + 5, _attackerRingColor, 3);
+    } else if (state.team == TeamId.defensores) {
+      _drawRing(canvas, center, bodyRadius + 5, _defenderRingColor, 3);
     }
 
     // Parpadeo mientras dura la inmunidad anti-devolución.

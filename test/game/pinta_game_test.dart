@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pinta_game/game/arena/arena_definition.dart';
 import 'package:pinta_game/game/components/player_component.dart';
 import 'package:pinta_game/game/core/pinta_config.dart';
+import 'package:pinta_game/game/core/pinta_player_state.dart';
 import 'package:pinta_game/game/core/round_controller.dart';
 import 'package:pinta_game/game/core/tournament_controller.dart';
 import 'package:pinta_game/game/participant.dart';
@@ -246,4 +247,73 @@ void main() {
       );
     }
   });
+
+  testWithGame<PintaGame>(
+    'pinta colores arma el piso de baldosas; las otras variantes no',
+    () => PintaGame(
+      config: PintaVariantConfig.preset(PintaVariant.colores),
+      rng: Random(3),
+    ),
+    (game) async {
+      await game.ready();
+      expect(game.colorGrid, isNotNull);
+      expect(game.ball, isNull);
+      expect(game.round.mode.colorCycle, isNotNull);
+    },
+  );
+
+  testWithGame<PintaGame>(
+    'pinta con balón: un atacante empieza con el balón y lo puede pasar',
+    () => PintaGame(
+      config: PintaVariantConfig.preset(PintaVariant.balonEquipos),
+      rng: Random(3),
+    ),
+    (game) async {
+      await game.ready();
+      final ball = game.ball!;
+      expect(game.colorGrid, isNull);
+      final portador = ball.carrier!;
+      expect(portador.state.team, TeamId.atacantes);
+      expect(portador.state.hasBall, isTrue);
+
+      simular(game, 3.1);
+      expect(game.round.phase, RoundPhase.playing);
+
+      final receptor = game.players.firstWhere(
+        (p) => p.state.team == TeamId.atacantes && !p.state.hasBall,
+      );
+      final quien = ball.carrier!;
+      game.passBall(quien, receptor.position);
+      expect(ball.isLoose, isTrue);
+      expect(quien.state.hasBall, isFalse);
+    },
+  );
+
+  testWithGame<PintaGame>(
+    'pinta con balón: el humano con el balón pasa en vez de hacer dive',
+    () => PintaGame(
+      config: PintaVariantConfig.preset(PintaVariant.balonEquipos),
+      rng: Random(3),
+    ),
+    (game) async {
+      await game.ready();
+      simular(game, 3.1);
+      final local = game.localPlayer!;
+      final ball = game.ball!;
+      if (local.state.team != TeamId.atacantes) {
+        // Que el humano sea atacante para la prueba.
+        final atacante = game.players.firstWhere(
+          (p) => p.state.team == TeamId.atacantes,
+        );
+        atacante.state.team = TeamId.defensores;
+        local.state.team = TeamId.atacantes;
+      }
+      ball.giveTo(local);
+      local.state.hasBall = true;
+
+      game.dive();
+      expect(ball.isLoose, isTrue);
+      expect(local.isDiving, isFalse);
+    },
+  );
 }

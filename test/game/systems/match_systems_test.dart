@@ -4,7 +4,9 @@ import 'dart:ui';
 import 'package:flame/components.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pinta_game/game/arena/arena_definition.dart';
+import 'package:pinta_game/game/arena/color_tile_grid.dart';
 import 'package:pinta_game/game/components/player_component.dart';
+import 'package:pinta_game/game/core/color_cycle.dart';
 import 'package:pinta_game/game/core/pinta_config.dart';
 import 'package:pinta_game/game/core/pinta_mode_controller.dart';
 import 'package:pinta_game/game/core/pinta_player_state.dart';
@@ -271,6 +273,54 @@ void main() {
       expect(eventos.single.isTag, isFalse);
       expect(eventos.single.actor, same(libre));
       expect(frio.state.isFrozen, isFalse);
+    });
+  });
+
+  group('colores seguros', () {
+    final grid = ColorTileGrid(
+      size: Vector2(200, 100),
+      columns: 2,
+      rows: 1,
+      tiles: const [TileColor.rojo, TileColor.azul],
+    );
+
+    ColorCycle cicloActivo(TileColor color) {
+      final c = ColorCycle(rng: Random(1), warningSec: 1, activeSec: 100)
+        ..current = color;
+      c.update(1.01);
+      expect(c.phase, ColorPhase.active);
+      return c;
+    }
+
+    test('marca a quien pisa el color activo', () {
+      final rojo = jugador('r', 50, 50);
+      final azul = jugador('a', 150, 50);
+      updateSafeColors([rojo, azul], grid, cicloActivo(TileColor.rojo));
+      expect(rojo.state.isOnSafeColor, isTrue);
+      expect(azul.state.isOnSafeColor, isFalse);
+      expect(rojo.state.canBeTagged, isFalse);
+    });
+
+    test('durante el aviso todavía nadie está a salvo', () {
+      final rojo = jugador('r', 50, 50);
+      final c = ColorCycle(rng: Random(1))..current = TileColor.rojo;
+      updateSafeColors([rojo], grid, c);
+      expect(rojo.state.isOnSafeColor, isFalse);
+    });
+
+    test('al salir del color deja de estar a salvo', () {
+      final p = jugador('r', 50, 50);
+      final c = cicloActivo(TileColor.rojo);
+      updateSafeColors([p], grid, c);
+      p.position.x = 150;
+      updateSafeColors([p], grid, c);
+      expect(p.state.isOnSafeColor, isFalse);
+    });
+
+    test('sin grilla nadie está a salvo', () {
+      final p = jugador('r', 50, 50)..state.isOnSafeColor = true;
+      updateSafeColors([p], null, null);
+      expect(p.state.isOnSafeColor, isFalse);
     });
   });
 }

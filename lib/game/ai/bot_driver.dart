@@ -1,3 +1,5 @@
+import 'package:flame/components.dart';
+
 import '../arena/arena_definition.dart';
 import '../components/player_component.dart';
 import 'bot_types.dart';
@@ -16,6 +18,8 @@ class BotDriver {
     required bool playing,
     required List<PlayerComponent> players,
     required ArenaDefinition arena,
+    BotContext context = const BotContext(),
+    void Function(PlayerComponent passer, Vector2 target)? onPass,
   }) {
     if (!playing || player.state.isEliminated) {
       player.moveInput.setZero();
@@ -34,10 +38,16 @@ class BotDriver {
       myState: player.state,
       others: others,
       arena: arena,
+      context: context,
     );
 
     player.moveInput.setFrom(decision.moveDirection);
     if (decision.shouldJump) player.triggerJump();
-    if (decision.shouldDive) player.triggerDive();
+    final pass = decision.passTarget;
+    if (pass != null && onPass != null) {
+      onPass(player, pass);
+    } else if (decision.shouldDive) {
+      player.triggerDive();
+    }
   }
 }

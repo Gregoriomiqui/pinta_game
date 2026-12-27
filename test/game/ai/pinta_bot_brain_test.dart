@@ -484,4 +484,163 @@ void main() {
       expect(d.moveDirection.y, closeTo(1, 0.01));
     });
   });
+
+  group('pinta colores', () {
+    test('sin perseguidor encima va a pararse en el color seguro', () {
+      final b = cerebro();
+      final d = b.update(
+        dt: 1,
+        myPos: Vector2(1000, 1000),
+        myState: PintaPlayerState(id: 'yo'),
+        others: [otro(1800, 1800, it: true)],
+        arena: arenaVacia(),
+        context: BotContext(safeSpot: Vector2(1000, 1200)),
+      );
+      expect(b.currentState, BotAIState.seekColor);
+      expect(d.moveDirection.y, closeTo(1, 0.01));
+    });
+
+    test('ya sobre el color seguro se queda quieto', () {
+      final b = cerebro();
+      final d = b.update(
+        dt: 1,
+        myPos: Vector2(1000, 1000),
+        myState: PintaPlayerState(id: 'yo')..isOnSafeColor = true,
+        others: [otro(1100, 1000, it: true)],
+        arena: arenaVacia(),
+        context: BotContext(safeSpot: Vector2(1005, 1000)),
+      );
+      expect(b.currentState, BotAIState.seekColor);
+      expect(d.moveDirection.length, 0);
+    });
+
+    test('si el color seguro queda muy lejos sigue huyendo', () {
+      final b = cerebro();
+      b.update(
+        dt: 1,
+        myPos: Vector2(100, 100),
+        myState: PintaPlayerState(id: 'yo'),
+        others: [otro(200, 100, it: true)],
+        arena: arenaVacia(),
+        context: BotContext(safeSpot: Vector2(1900, 1900)),
+      );
+      expect(b.currentState, BotAIState.flee);
+    });
+
+    test('el perseguidor ignora a quien está a salvo', () {
+      final salvo = PintaPlayerState(id: 's')..isOnSafeColor = true;
+      final d = paso(
+        cerebro(),
+        pos: Vector2(1000, 1000),
+        me: PintaPlayerState(id: 'yo')..isIt = true,
+        others: [
+          BotPerceptionPlayer(Vector2(1050, 1000), Vector2.zero(), salvo),
+          otro(1000, 1300),
+        ],
+      );
+      expect(d.moveDirection.y, closeTo(1, 0.01));
+    });
+  });
+
+  group('pinta con balón', () {
+    PintaPlayerState jugadorDe(TeamId team, {bool ball = false}) =>
+        PintaPlayerState(id: team.name)
+          ..team = team
+          ..hasBall = ball
+          ..isIt = ball && team == TeamId.atacantes;
+
+    BotPerceptionPlayer en(double x, double y, PintaPlayerState s) =>
+        BotPerceptionPlayer(Vector2(x, y), Vector2.zero(), s);
+
+    test('el portador no persigue a sus compañeros', () {
+      final d = paso(
+        cerebro(),
+        pos: Vector2(1000, 1000),
+        me: jugadorDe(TeamId.atacantes, ball: true),
+        others: [
+          en(1050, 1000, jugadorDe(TeamId.atacantes)),
+          en(1000, 1300, jugadorDe(TeamId.defensores)),
+        ],
+      );
+      expect(d.moveDirection.y, closeTo(1, 0.01));
+    });
+
+    test('un atacante sin balón va a buscar el balón suelto', () {
+      final b = cerebro();
+      final d = b.update(
+        dt: 1,
+        myPos: Vector2(1000, 1000),
+        myState: jugadorDe(TeamId.atacantes),
+        others: [en(1500, 1000, jugadorDe(TeamId.defensores))],
+        arena: arenaVacia(),
+        context: BotContext(looseBall: Vector2(1000, 700)),
+      );
+      expect(b.currentState, BotAIState.fetchBall);
+      expect(d.moveDirection.y, closeTo(-1, 0.01));
+    });
+
+    test('un atacante sin balón se acerca a los defensores', () {
+      final b = cerebro();
+      final d = paso(
+        b,
+        pos: Vector2(1000, 1000),
+        me: jugadorDe(TeamId.atacantes),
+        others: [
+          en(1400, 1000, jugadorDe(TeamId.defensores)),
+          en(1000, 1300, jugadorDe(TeamId.atacantes, ball: true)),
+        ],
+      );
+      expect(b.currentState, BotAIState.support);
+      expect(d.moveDirection.x, closeTo(1, 0.01));
+    });
+
+    test('un defensor no rescata a sus compañeros fuera', () {
+      final b = cerebro();
+      final fuera = jugadorDe(TeamId.defensores)..isFrozen = true;
+      b.update(
+        dt: 1,
+        myPos: Vector2(1000, 1000),
+        myState: jugadorDe(TeamId.defensores),
+        others: [en(1000, 1200, fuera)],
+        arena: arenaVacia(),
+        context: const BotContext(canRescue: false),
+      );
+      expect(b.currentState, BotAIState.wander);
+    });
+
+    test('pasa a un compañero bastante más cerca de un defensor', () {
+      final b = cerebro();
+      final me = jugadorDe(TeamId.atacantes, ball: true);
+      final others = [
+        en(1500, 1000, jugadorDe(TeamId.defensores)),
+        en(1350, 1000, jugadorDe(TeamId.atacantes)),
+      ];
+      BotDecision d = paso(b, pos: Vector2(900, 1000), me: me, others: others);
+      // Pasa al cumplir el tiempo mínimo con el balón.
+      for (var i = 0; i < 20 && d.passTarget == null; i++) {
+        d = paso(b, pos: Vector2(900, 1000), me: me, others: others, dt: 0.1);
+      }
+      expect(d.passTarget, isNotNull);
+      expect(d.passTarget!.x, closeTo(1350, 1));
+    });
+
+    test('no pasa si ningún compañero queda mejor ubicado', () {
+      final b = cerebro();
+      final me = jugadorDe(TeamId.atacantes, ball: true);
+      final others = [
+        en(1100, 1000, jugadorDe(TeamId.defensores)),
+        en(600, 1000, jugadorDe(TeamId.atacantes)),
+      ];
+      for (var i = 0; i < 20; i++) {
+        final d = paso(
+          b,
+          pos: Vector2(900, 1000),
+          me: me,
+          others: others,
+          dt: 0.1,
+        );
+        expect(d.passTarget, isNull);
+      }
+    });
+  });
 }

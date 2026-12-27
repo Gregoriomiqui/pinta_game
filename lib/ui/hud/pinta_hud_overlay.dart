@@ -1,6 +1,10 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../game/arena/color_tile_grid.dart';
+import '../../game/core/color_cycle.dart';
+import '../../game/core/pinta_config.dart';
+import '../../game/core/pinta_player_state.dart';
 import '../../game/core/round_controller.dart';
 import 'pinta_hud_data.dart';
 import 'round_intro_banner.dart';
@@ -37,6 +41,15 @@ class PintaHudOverlay extends StatelessWidget {
             children: [
               Positioned(top: 12, left: 12, child: _RoleCard(data: data)),
               Positioned(top: 12, right: 12, child: _RoundCard(data: data)),
+              if (data.safeColor != null &&
+                  data.phase == RoundPhase.playing &&
+                  !data.showGoBanner)
+                Positioned(
+                  top: 12,
+                  left: 0,
+                  right: 0,
+                  child: Center(child: _ColorBanner(data: data)),
+                ),
               if (data.phase == RoundPhase.countdown)
                 Center(
                   child: RoundIntroBanner(
@@ -73,7 +86,10 @@ class PintaHudOverlay extends StatelessWidget {
                   bottom: 24,
                   child: Row(
                     children: [
-                      _ActionButton(label: 'DIVE', onPressed: onDive),
+                      _ActionButton(
+                        label: data.hasBall ? 'PASAR' : 'DIVE',
+                        onPressed: onDive,
+                      ),
                       const SizedBox(width: 16),
                       _ActionButton(label: 'SALTO', onPressed: onJump),
                     ],
@@ -125,13 +141,7 @@ class _RoleCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (label, color) = switch (data.role) {
-      HudRole.laLlevas => ('TÚ LA LLEVAS', const Color(0xFFE53935)),
-      HudRole.enBoli => ('EN BOLI', const Color(0xFF039BE5)),
-      HudRole.escapa => ('ESCAPA', const Color(0xFF43A047)),
-      HudRole.congelado => ('¡CONGELADO!', const Color(0xFF00ACC1)),
-      HudRole.eliminado => ('ELIMINADO', const Color(0xFF616161)),
-    };
+    final (label, color) = roleLabel(data);
     return _Panel(
       color: color,
       child: Column(
@@ -155,6 +165,60 @@ class _RoleCard extends StatelessWidget {
   }
 }
 
+/// Texto y color de la tarjeta de rol. En pinta con balón cambia según el
+/// equipo.
+(String, Color) roleLabel(PintaHudData data) {
+  final balon = data.variant == PintaVariant.balonEquipos;
+  return switch (data.role) {
+    HudRole.laLlevas when balon => ('TIENES EL BALÓN', const Color(0xFFE53935)),
+    HudRole.laLlevas => ('TÚ LA LLEVAS', const Color(0xFFE53935)),
+    HudRole.enBoli => ('EN BOLI', const Color(0xFF039BE5)),
+    HudRole.aSalvo => ('A SALVO', const Color(0xFF8E24AA)),
+    HudRole.escapa when balon && data.team == TeamId.atacantes => (
+      'ATACA',
+      const Color(0xFFFB8C00),
+    ),
+    HudRole.escapa => ('ESCAPA', const Color(0xFF43A047)),
+    HudRole.congelado when balon => ('FUERA', const Color(0xFF616161)),
+    HudRole.congelado => ('¡CONGELADO!', const Color(0xFF00ACC1)),
+    HudRole.eliminado => ('ELIMINADO', const Color(0xFF616161)),
+  };
+}
+
+String tileColorName(TileColor c) => switch (c) {
+  TileColor.rojo => 'ROJO',
+  TileColor.azul => 'AZUL',
+  TileColor.amarillo => 'AMARILLO',
+  TileColor.verde => 'VERDE',
+};
+
+/// Pinta colores: anuncia el color que protege.
+class _ColorBanner extends StatelessWidget {
+  const _ColorBanner({required this.data});
+
+  final PintaHudData data;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = data.safeColor!;
+    final name = tileColorName(color);
+    final warning = data.colorPhase == ColorPhase.warning;
+    final text = warning
+        ? 'Prepárate: $name ${data.colorPhaseRemaining.ceil()}'
+        : '¡$name!';
+    final background = tileColorValue(color);
+    final dark = color == TileColor.amarillo;
+    return _Panel(
+      color: warning ? background.withValues(alpha: 0.75) : background,
+      child: Text(
+        text,
+        style: _textStyle(20)
+            .copyWith(color: dark ? const Color(0xFF263238) : null),
+      ),
+    );
+  }
+}
+
 class _RoundCard extends StatelessWidget {
   const _RoundCard({required this.data});
 
@@ -170,7 +234,9 @@ class _RoundCard extends StatelessWidget {
         children: [
           Text('${data.timeRemaining.ceil()} s', style: _textStyle(22)),
           Text(
-            'Vivos ${data.alive} / ${data.qualifyTarget}',
+            data.variant == PintaVariant.balonEquipos
+                ? 'Defensores ${data.defendersLeft}'
+                : 'Vivos ${data.alive} / ${data.qualifyTarget}',
             style: _textStyle(14),
           ),
         ],

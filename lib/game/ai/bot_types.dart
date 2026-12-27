@@ -30,6 +30,24 @@ class BotDecision {
   final Vector2 moveDirection = Vector2.zero();
   bool shouldDive = false;
   bool shouldJump = false;
+
+  /// Pinta con balón: hacia dónde pasarlo este frame, o null.
+  Vector2? passTarget;
+}
+
+/// Lo que el bot sabe de la variante y del mundo, además de los jugadores.
+class BotContext {
+  const BotContext({this.canRescue = true, this.safeSpot, this.looseBall});
+
+  /// Pinta congelada: tocar a un compañero congelado lo salva.
+  final bool canRescue;
+
+  /// Pinta colores: centro de la baldosa segura más cercana, o null si no
+  /// hay color anunciado.
+  final Vector2? safeSpot;
+
+  /// Pinta con balón: dónde está el balón si nadie lo lleva.
+  final Vector2? looseBall;
 }
 
 /// Lo que un bot sabe de otro jugador.

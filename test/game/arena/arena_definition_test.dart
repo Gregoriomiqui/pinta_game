@@ -56,6 +56,8 @@ void main() {
       'laberinto': ArenaDefinition.laberinto(),
       'circuito': ArenaDefinition.circuito(),
       'patio': ArenaDefinition.patio(),
+      'cancha': ArenaDefinition.cancha(),
+      'patio de colores': ArenaDefinition.patioDeColores(),
     };
 
     test('cada variante tiene su arena', () {
@@ -66,12 +68,24 @@ void main() {
       );
       expect(ArenaDefinition.forVariant(PintaVariant.parkour).name, 'Circuito');
       expect(ArenaDefinition.forVariant(PintaVariant.congelada).name, 'Patio');
+      expect(
+        ArenaDefinition.forVariant(PintaVariant.colores).name,
+        'Patio de colores',
+      );
+      expect(
+        ArenaDefinition.forVariant(PintaVariant.balonEquipos).name,
+        'Cancha',
+      );
+    });
+
+    test('el patio de colores no tiene boli: el refugio son los colores', () {
+      expect(ArenaDefinition.patioDeColores().boliZones, isEmpty);
     });
 
     for (final MapEntry(key: nombre, value: arena) in arenas.entries) {
-      test('$nombre tiene boli y obstáculos saltables', () {
-        expect(arena.boliZones, isNotEmpty);
+      test('$nombre tiene obstáculos saltables', () {
         expect(arena.obstacles.any((o) => o.isJumpable), isTrue);
+        if (nombre != 'patio de colores') expect(arena.boliZones, isNotEmpty);
       });
 
       for (final n in [8, 16]) {

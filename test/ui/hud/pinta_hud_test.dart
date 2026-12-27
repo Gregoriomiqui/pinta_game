@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:pinta_game/game/core/color_cycle.dart';
 import 'package:pinta_game/game/core/pinta_config.dart';
 import 'package:pinta_game/game/core/pinta_mode_controller.dart';
 import 'package:pinta_game/game/core/pinta_player_state.dart';
@@ -322,5 +323,126 @@ void main() {
     final d = PintaHudData.fromRound(round, players[0]);
     expect(d.role, HudRole.congelado);
     expect(d.alive, 3);
+  });
+
+  Future<void> mostrar(WidgetTester tester, PintaHudData data) =>
+      tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: PintaHudOverlay(
+              hud: ValueNotifier(data),
+              onJump: () {},
+              onDive: () {},
+            ),
+          ),
+        ),
+      );
+
+  group('pinta colores', () {
+    test('fromRound marca a salvo y copia el anunciador', () {
+      final players = List.generate(4, (i) => PintaPlayerState(id: 'p$i'));
+      final round = RoundController(
+        mode: PintaModeController.forVariant(
+          const PintaVariantConfig(variant: PintaVariant.colores),
+        ),
+        players: players,
+        qualifyTarget: 2,
+        rng: Random(1),
+      );
+      for (final p in players) {
+        p.isIt = false;
+      }
+      players[0].isOnSafeColor = true;
+      final d = PintaHudData.fromRound(round, players[0]);
+      final cycle = round.mode.colorCycle!;
+      expect(d.role, HudRole.aSalvo);
+      expect(d.safeColor, cycle.current);
+      expect(d.colorPhase, cycle.phase);
+    });
+
+    testWidgets('el aviso dice qué color viene', (tester) async {
+      await mostrar(
+        tester,
+        const PintaHudData(
+          phase: RoundPhase.playing,
+          variant: PintaVariant.colores,
+          safeColor: TileColor.azul,
+          colorPhase: ColorPhase.warning,
+          colorPhaseRemaining: 2.4,
+        ),
+      );
+      expect(find.text('Prepárate: AZUL 3'), findsOneWidget);
+    });
+
+    testWidgets('con el color activo lo grita', (tester) async {
+      await mostrar(
+        tester,
+        const PintaHudData(
+          phase: RoundPhase.playing,
+          role: HudRole.aSalvo,
+          variant: PintaVariant.colores,
+          safeColor: TileColor.verde,
+          colorPhase: ColorPhase.active,
+        ),
+      );
+      expect(find.text('¡VERDE!'), findsOneWidget);
+      expect(find.text('A SALVO'), findsOneWidget);
+    });
+  });
+
+  group('pinta con balón', () {
+    testWidgets('con el balón el dive pasa a ser PASAR', (tester) async {
+      await mostrar(
+        tester,
+        const PintaHudData(
+          phase: RoundPhase.playing,
+          role: HudRole.laLlevas,
+          variant: PintaVariant.balonEquipos,
+          team: TeamId.atacantes,
+          hasBall: true,
+          defendersLeft: 3,
+        ),
+      );
+      expect(find.text('TIENES EL BALÓN'), findsOneWidget);
+      expect(find.text('PASAR'), findsOneWidget);
+      expect(find.text('DIVE'), findsNothing);
+      expect(find.text('Defensores 3'), findsOneWidget);
+    });
+
+    test('las etiquetas dependen del equipo', () {
+      String etiqueta(HudRole role, TeamId team) => roleLabel(
+        PintaHudData(
+          role: role,
+          team: team,
+          variant: PintaVariant.balonEquipos,
+        ),
+      ).$1;
+      expect(etiqueta(HudRole.escapa, TeamId.atacantes), 'ATACA');
+      expect(etiqueta(HudRole.escapa, TeamId.defensores), 'ESCAPA');
+      expect(etiqueta(HudRole.congelado, TeamId.defensores), 'FUERA');
+      expect(
+        roleLabel(const PintaHudData(role: HudRole.laLlevas)).$1,
+        'TÚ LA LLEVAS',
+      );
+    });
+
+    test('fromRound cuenta los defensores en pie', () {
+      final players = List.generate(4, (i) => PintaPlayerState(id: 'p$i'));
+      final round = RoundController(
+        mode: PintaModeController.forVariant(
+          PintaVariantConfig.preset(PintaVariant.balonEquipos),
+        ),
+        players: players,
+        qualifyTarget: 2,
+        rng: Random(1),
+      );
+      final defensores = players
+          .where((p) => p.team == TeamId.defensores)
+          .toList();
+      defensores.first.isFrozen = true;
+      final d = PintaHudData.fromRound(round, players[0]);
+      expect(d.defendersLeft, defensores.length - 1);
+      expect(d.team, players[0].team);
+    });
   });
 }

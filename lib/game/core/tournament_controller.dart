@@ -58,12 +58,21 @@ class TournamentController {
 
   /// Sortea la variante de la próxima ronda, sin repetir la anterior si
   /// hay más de una para elegir.
+  ///
+  /// Pinta con balón solo sale cuando la mitad clasifica (16 a 8 y 8 a 4):
+  /// clasifica el equipo ganador completo.
   PintaVariant pickVariant() {
-    final options = variantPool.length > 1
-        ? variantPool.where((v) => v != _lastVariant).toList()
-        : variantPool;
+    final allowed = variantPool.where(_variantFits).toList();
+    final pool = allowed.isEmpty ? variantPool : allowed;
+    final options = pool.length > 1
+        ? pool.where((v) => v != _lastVariant).toList()
+        : pool;
     return _lastVariant = options[_rng.nextInt(options.length)];
   }
+
+  bool _variantFits(PintaVariant v) =>
+      v != PintaVariant.balonEquipos ||
+      (!isOver && _alive.length == 2 * qualifyTarget);
 
   void applyResult(RoundResult result) {
     if (isOver) throw StateError('El torneo ya terminó');
