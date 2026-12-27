@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:flame_test/flame_test.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pinta_game/game/arena/arena_definition.dart';
 import 'package:pinta_game/game/components/player_component.dart';
 import 'package:pinta_game/game/core/pinta_config.dart';
 import 'package:pinta_game/game/core/round_controller.dart';
@@ -212,5 +213,37 @@ void main() {
         expect(game.hud.value.phase, RoundPhase.playing);
       },
     );
+  });
+
+  group('cada variante se juega completa', () {
+    for (final variante in playableVariants) {
+      testWithGame<PintaGame>(
+        '${variante.name}: termina con 4 clasificados dentro de la arena',
+        () => PintaGame(
+          config: PintaVariantConfig.preset(variante),
+          rng: Random(2),
+        ),
+        (game) async {
+          await game.ready();
+          expect(game.arena.name, ArenaDefinition.forVariant(variante).name);
+
+          simular(game, 80);
+
+          expect(game.round.phase, RoundPhase.finished);
+          expect(game.round.result!.qualifiedIds, hasLength(4));
+          const r = PlayerComponent.bodyRadius;
+          for (final p in game.players) {
+            expect(
+              p.position.x,
+              inInclusiveRange(r - 0.01, game.arena.size.x - r + 0.01),
+            );
+            expect(
+              p.position.y,
+              inInclusiveRange(r - 0.01, game.arena.size.y - r + 0.01),
+            );
+          }
+        },
+      );
+    }
   });
 }

@@ -66,7 +66,8 @@ class PintaHudOverlay extends StatelessWidget {
                   ),
                 ),
               if (data.phase != RoundPhase.finished &&
-                  data.role != HudRole.eliminado)
+                  data.role != HudRole.eliminado &&
+                  data.role != HudRole.congelado)
                 Positioned(
                   right: 24,
                   bottom: 24,
@@ -128,6 +129,7 @@ class _RoleCard extends StatelessWidget {
       HudRole.laLlevas => ('TÚ LA LLEVAS', const Color(0xFFE53935)),
       HudRole.enBoli => ('EN BOLI', const Color(0xFF039BE5)),
       HudRole.escapa => ('ESCAPA', const Color(0xFF43A047)),
+      HudRole.congelado => ('¡CONGELADO!', const Color(0xFF00ACC1)),
       HudRole.eliminado => ('ELIMINADO', const Color(0xFF616161)),
     };
     return _Panel(

@@ -7,7 +7,7 @@ import '../core/pinta_player_state.dart';
 import '../physics/circle_rect.dart';
 import 'bot_types.dart';
 
-enum BotAIState { chase, flee, seekBoli, inBoli, wander }
+enum BotAIState { chase, flee, seekBoli, inBoli, rescue, wander }
 
 /// Cerebro de un bot: una máquina de estados que elige qué hacer y
 /// steering behaviors que deciden hacia dónde moverse.
@@ -50,7 +50,7 @@ class PintaBotBrain {
     required ArenaDefinition arena,
   }) {
     final decision = BotDecision();
-    if (myState.isEliminated) return decision;
+    if (myState.isEliminated || myState.isFrozen) return decision;
 
     // Un cambio de rol propio (me pintaron, entré a boli) se atiende de
     // inmediato, sin esperar el tiempo de reacción.
@@ -69,6 +69,7 @@ class PintaBotBrain {
       BotAIState.flee => _flee(myPos, others, arena),
       BotAIState.seekBoli => _seekBoli(myPos, others, arena),
       BotAIState.inBoli => _inBoli(myPos, myState, others, arena),
+      BotAIState.rescue => _rescue(myPos, others, arena, dt),
       BotAIState.wander => _wander(myPos, arena, dt),
     };
     if (desired.length2 < 1e-6) return decision;
@@ -116,7 +117,7 @@ class PintaBotBrain {
       others.where((p) => p.state.isIt && !p.state.isEliminated),
     );
     if (tagger == null) {
-      currentState = BotAIState.wander;
+      currentState = _idleState(others);
       return;
     }
 
@@ -127,7 +128,7 @@ class PintaBotBrain {
         ? personality.threatRadius * fleeHysteresis
         : personality.threatRadius;
     if (dist >= threshold) {
-      currentState = BotAIState.wander;
+      currentState = _idleState(others);
       return;
     }
 
@@ -145,6 +146,24 @@ class PintaBotBrain {
       }
     }
     currentState = BotAIState.flee;
+  }
+
+  /// Sin amenaza cerca: rescatar a un congelado si hay, si no deambular.
+  BotAIState _idleState(List<BotPerceptionPlayer> others) =>
+      others.any(_isRescuable) ? BotAIState.rescue : BotAIState.wander;
+
+  bool _isRescuable(BotPerceptionPlayer p) =>
+      p.state.isFrozen && !p.state.isEliminated;
+
+  Vector2 _rescue(
+    Vector2 myPos,
+    List<BotPerceptionPlayer> others,
+    ArenaDefinition arena,
+    double dt,
+  ) {
+    final frozen = _nearest(myPos, others.where(_isRescuable));
+    if (frozen == null) return _wander(myPos, arena, dt);
+    return frozen.position - myPos;
   }
 
   Vector2 _chase(

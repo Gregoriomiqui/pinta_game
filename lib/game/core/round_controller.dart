@@ -24,10 +24,10 @@ class RoundController {
        _rng = rng ?? Random(),
        countdownRemaining = mode.config.countdownSec,
        timeRemaining = mode.config.roundDurationSec {
-    if (aliveCount <= qualifyTarget) {
-      phase = RoundPhase.finished;
+    if (survivorCount <= qualifyTarget) {
+      _finish();
     } else {
-      mode.assignInitialTaggers(players, _rng);
+      mode.setup(players, _rng);
     }
   }
 
@@ -44,6 +44,9 @@ class RoundController {
   double timeRemaining;
 
   int get aliveCount => players.where((p) => !p.isEliminated).length;
+
+  /// Cuántos clasificarían si la ronda terminara ahora.
+  int get survivorCount => players.where(mode.isSurvivor).length;
 
   List<String> get eliminationOrder => List.unmodifiable(_eliminationOrder);
 
@@ -76,45 +79,62 @@ class RoundController {
       mode.updatePlayer(p, step);
       if (wasAlive && p.isEliminated) {
         _eliminationOrder.add(p.id);
-        if (aliveCount <= qualifyTarget) {
-          phase = RoundPhase.finished;
-          return;
-        }
+        if (_endIfDecided()) return;
       }
     }
 
-    mode.ensureTagger(players, _rng);
+    mode.maintain(players, _rng);
 
     timeRemaining -= step;
     if (timeRemaining <= 0) {
       timeRemaining = 0;
       _applyTimeUp();
-      phase = RoundPhase.finished;
+      _finish();
     }
   }
 
-  bool reportContact(PintaPlayerState a, PintaPlayerState b) =>
-      phase == RoundPhase.playing && mode.handleContact(a, b);
+  /// Informa un contacto. Si cambia algo y con eso se llega al cupo, la
+  /// ronda termina en el acto y los contactos siguientes se ignoran.
+  bool reportContact(PintaPlayerState a, PintaPlayerState b) {
+    if (phase != RoundPhase.playing) return false;
+    final changed = mode.handleContact(a, b);
+    if (changed) _endIfDecided();
+    return changed;
+  }
 
   bool requestBoli(PintaPlayerState p) =>
       phase == RoundPhase.playing && mode.tryEnterBoli(p);
 
-  /// Corte por reloj: caen primero quienes la llevan, luego los de menor
-  /// vida, hasta que los vivos igualan el cupo.
+  bool _endIfDecided() {
+    if (survivorCount > qualifyTarget) return false;
+    _finish();
+    return true;
+  }
+
+  /// Cierra la ronda: quien no sobrevivió según la variante queda eliminado.
+  void _finish() {
+    for (final p in players) {
+      if (!p.isEliminated && !mode.isSurvivor(p)) {
+        p
+          ..isIt = false
+          ..isEliminated = true;
+        _eliminationOrder.add(p.id);
+      }
+    }
+    phase = RoundPhase.finished;
+  }
+
+  /// Corte por reloj: cae gente en el orden que define la variante hasta
+  /// que los vivos igualan el cupo.
   void _applyTimeUp() {
-    final alive = players.where((p) => !p.isEliminated).toList()
-      ..sort((x, y) {
-        if (x.isIt != y.isIt) return x.isIt ? -1 : 1;
-        final byHealth = x.health.compareTo(y.health);
-        if (byHealth != 0) return byHealth;
-        return players.indexOf(x).compareTo(players.indexOf(y));
-      });
+    final alive = players.where((p) => !p.isEliminated).toList();
+    final order = mode.timeUpEliminationOrder(alive, _rng);
     final toEliminate = alive.length - qualifyTarget;
     for (var i = 0; i < toEliminate; i++) {
-      alive[i]
+      order[i]
         ..isIt = false
         ..isEliminated = true;
-      _eliminationOrder.add(alive[i].id);
+      _eliminationOrder.add(order[i].id);
     }
   }
 }

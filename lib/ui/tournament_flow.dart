@@ -18,7 +18,7 @@ import 'screens/round_summary.dart';
 enum FlowPhase { home, roulette, playing, result, summary }
 
 PintaVariantConfig defaultConfigFor(PintaVariant variant) =>
-    PintaVariantConfig(variant: variant);
+    PintaVariantConfig.preset(variant);
 
 /// Bucle completo de partida: inicio → ruleta → ronda → resultado → ... →
 /// podio → inicio.
@@ -67,6 +67,7 @@ class _TournamentFlowState extends State<TournamentFlow> {
     _participants = defaultParticipants(widget.participantCount);
     _tournament = TournamentController(
       playerIds: [for (final p in _participants) p.id],
+      variantPool: playableVariants,
       rng: Random(_rng.nextInt(1 << 31)),
     );
     _toRoulette();

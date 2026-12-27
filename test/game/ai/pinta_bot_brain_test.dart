@@ -426,4 +426,62 @@ void main() {
     expect(d.shouldDive, isFalse);
     expect(d.shouldJump, isFalse);
   });
+
+  group('rescate (pinta congelada)', () {
+    test('sin perseguidores cerca va a descongelar al compañero', () {
+      final b = cerebro();
+      final frio = PintaPlayerState(id: 'f')..isFrozen = true;
+      final d = paso(
+        b,
+        pos: Vector2(1000, 1000),
+        me: PintaPlayerState(id: 'yo'),
+        others: [
+          BotPerceptionPlayer(Vector2(1000, 1300), Vector2.zero(), frio),
+          otro(1800, 1800, it: true),
+        ],
+      );
+      expect(b.currentState, BotAIState.rescue);
+      expect(d.moveDirection.y, closeTo(1, 0.01));
+    });
+
+    test('con un perseguidor cerca prefiere huir', () {
+      final b = cerebro();
+      final frio = PintaPlayerState(id: 'f')..isFrozen = true;
+      paso(
+        b,
+        pos: Vector2(1000, 1000),
+        me: PintaPlayerState(id: 'yo'),
+        others: [
+          BotPerceptionPlayer(Vector2(1000, 1300), Vector2.zero(), frio),
+          otro(1150, 1000, it: true),
+        ],
+      );
+      expect(b.currentState, BotAIState.flee);
+    });
+
+    test('un bot congelado no hace nada', () {
+      final d = paso(
+        cerebro(),
+        pos: Vector2(1000, 1000),
+        me: PintaPlayerState(id: 'yo')..isFrozen = true,
+        others: [otro(1100, 1000, it: true)],
+      );
+      expect(d.moveDirection.length, 0);
+      expect(d.shouldJump, isFalse);
+    });
+
+    test('el perseguidor no persigue congelados', () {
+      final frio = PintaPlayerState(id: 'f')..isFrozen = true;
+      final d = paso(
+        cerebro(),
+        pos: Vector2(1000, 1000),
+        me: PintaPlayerState(id: 'yo')..isIt = true,
+        others: [
+          BotPerceptionPlayer(Vector2(1050, 1000), Vector2.zero(), frio),
+          otro(1000, 1300),
+        ],
+      );
+      expect(d.moveDirection.y, closeTo(1, 0.01));
+    });
+  });
 }

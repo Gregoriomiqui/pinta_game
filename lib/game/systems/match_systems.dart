@@ -23,14 +23,26 @@ void resolveArenaCollisions(PlayerComponent p, ArenaDefinition arena) {
   p.position = clampCircleToArena(p.position, radius, arena.size);
 }
 
+/// Un contacto que cambió algo: una pinta o (en congelada) un rescate.
+class ContactEvent {
+  const ContactEvent(this.actor, this.target, {required this.isTag});
+
+  /// Quien pintó o rescató.
+  final PlayerComponent actor;
+  final PlayerComponent target;
+
+  /// True si fue una pinta; false si fue un rescate.
+  final bool isTag;
+}
+
 /// Informa a la ronda los pares de jugadores que se tocan. Cada jugador
-/// participa como máximo en un traspaso por frame.
-List<(PlayerComponent, PlayerComponent)> detectTags(
+/// participa como máximo en un contacto por frame.
+List<ContactEvent> detectTags(
   List<PlayerComponent> players,
   RoundController round,
 ) {
   const reach = PlayerComponent.bodyRadius * 2;
-  final tags = <(PlayerComponent, PlayerComponent)>[];
+  final events = <ContactEvent>[];
   final used = <PlayerComponent>{};
 
   for (var i = 0; i < players.length; i++) {
@@ -44,15 +56,31 @@ List<(PlayerComponent, PlayerComponent)> detectTags(
       if ((a.zHeight - b.zHeight).abs() > maxTagHeightGap) continue;
       if (a.position.distanceToSquared(b.position) > reach * reach) continue;
 
-      if (round.reportContact(a.state, b.state)) {
-        tags.add((a, b));
-        used
-          ..add(a)
-          ..add(b);
+      final aWasIt = a.state.isIt;
+      final bWasIt = b.state.isIt;
+      final aWasFrozen = a.state.isFrozen;
+      if (!round.reportContact(a.state, b.state)) continue;
+
+      used
+        ..add(a)
+        ..add(b);
+      if (aWasIt != bWasIt) {
+        events.add(
+          aWasIt
+              ? ContactEvent(a, b, isTag: true)
+              : ContactEvent(b, a, isTag: true),
+        );
+      } else {
+        // Nadie la llevaba: un rescate. Actúa el que no estaba congelado.
+        events.add(
+          aWasFrozen
+              ? ContactEvent(b, a, isTag: false)
+              : ContactEvent(a, b, isTag: false),
+        );
       }
     }
   }
-  return tags;
+  return events;
 }
 
 /// Activa el boli al entrar a una zona y lo termina al salir.

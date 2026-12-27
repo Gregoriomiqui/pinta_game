@@ -200,4 +200,18 @@ void main() {
       expect(v, b.pickVariant());
     }
   });
+
+  test('no repite la variante de la ronda anterior', () {
+    final t = TournamentController(
+      playerIds: ids(2),
+      variantPool: playableVariants,
+      rng: Random(9),
+    );
+    var anterior = t.pickVariant();
+    for (var i = 0; i < 30; i++) {
+      final v = t.pickVariant();
+      expect(v, isNot(anterior));
+      anterior = v;
+    }
+  });
 }

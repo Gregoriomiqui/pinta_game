@@ -22,7 +22,26 @@ class PintaVariantConfig {
     this.drainHealthWhileIt = true,
     this.healthDrainPerSec = 5.0,
     this.maxHealth = 100,
+    this.unfreezeImmunitySec = 1.5,
   });
+
+  /// Valores de cada variante para jugar el torneo.
+  factory PintaVariantConfig.preset(PintaVariant variant) => switch (variant) {
+    PintaVariant.mitosis => PintaVariantConfig(
+      variant: variant,
+      drainHealthWhileIt: false,
+    ),
+    PintaVariant.parkour => PintaVariantConfig(
+      variant: variant,
+      roundDurationSec: 45,
+    ),
+    PintaVariant.congelada => PintaVariantConfig(
+      variant: variant,
+      roundDurationSec: 60,
+      drainHealthWhileIt: false,
+    ),
+    _ => PintaVariantConfig(variant: variant),
+  };
 
   final PintaVariant variant;
   final double roundDurationSec;
@@ -35,7 +54,18 @@ class PintaVariantConfig {
   final bool drainHealthWhileIt;
   final double healthDrainPerSec;
   final double maxHealth;
+
+  /// Pinta congelada: inmunidad de quien acaba de ser descongelado.
+  final double unfreezeImmunitySec;
 }
+
+/// Variantes que el torneo puede sortear.
+const List<PintaVariant> playableVariants = [
+  PintaVariant.clasica,
+  PintaVariant.mitosis,
+  PintaVariant.parkour,
+  PintaVariant.congelada,
+];
 
 /// Un perseguidor por cada 5 a 6 jugadores vivos, mínimo 1.
 int taggerCountFor(int alivePlayers) => max(1, (alivePlayers / 5.5).round());

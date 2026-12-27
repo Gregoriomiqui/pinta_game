@@ -223,4 +223,54 @@ void main() {
       expect(a.state.isInBoli, isFalse);
     });
   });
+
+  group('contactos en pinta congelada', () {
+    const congelada = PintaVariantConfig(variant: PintaVariant.congelada);
+
+    RoundController rondaCongelada(List<PlayerComponent> ps) {
+      final r = RoundController(
+        mode: PintaModeController.forVariant(congelada),
+        players: [for (final p in ps) p.state],
+        qualifyTarget: 1,
+        rng: Random(1),
+      );
+      for (var i = 0; i < 62; i++) {
+        r.update(0.05);
+      }
+      for (final p in ps) {
+        p.state.isIt = false;
+      }
+      return r;
+    }
+
+    test('una pinta informa al perseguidor como actor', () {
+      final it = jugador('it', 100, 100);
+      final b = jugador('b', 130, 100);
+      final c = jugador('c', 900, 900);
+      final r = rondaCongelada([it, b, c]);
+      it.state.isIt = true;
+
+      final eventos = detectTags([b, it, c], r);
+
+      expect(eventos, hasLength(1));
+      expect(eventos.single.isTag, isTrue);
+      expect(eventos.single.actor, same(it));
+      expect(b.state.isFrozen, isTrue);
+    });
+
+    test('un rescate no cuenta como pinta y actúa el que estaba libre', () {
+      final frio = jugador('frio', 100, 100)..state.isFrozen = true;
+      final libre = jugador('libre', 130, 100);
+      final it = jugador('it', 900, 900);
+      final r = rondaCongelada([frio, libre, it]);
+      it.state.isIt = true;
+
+      final eventos = detectTags([frio, libre, it], r);
+
+      expect(eventos, hasLength(1));
+      expect(eventos.single.isTag, isFalse);
+      expect(eventos.single.actor, same(libre));
+      expect(frio.state.isFrozen, isFalse);
+    });
+  });
 }

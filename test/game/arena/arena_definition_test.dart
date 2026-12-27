@@ -1,6 +1,7 @@
 import 'package:flame/components.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pinta_game/game/arena/arena_definition.dart';
+import 'package:pinta_game/game/core/pinta_config.dart';
 import 'package:pinta_game/game/physics/circle_rect.dart';
 
 void main() {
@@ -44,6 +45,55 @@ void main() {
         for (var i = 0; i < n; i++) {
           for (var j = i + 1; j < n; j++) {
             expect(spawns[i].distanceTo(spawns[j]), greaterThan(42));
+          }
+        }
+      });
+    }
+  });
+
+  group('arenas por variante', () {
+    final arenas = {
+      'laberinto': ArenaDefinition.laberinto(),
+      'circuito': ArenaDefinition.circuito(),
+      'patio': ArenaDefinition.patio(),
+    };
+
+    test('cada variante tiene su arena', () {
+      expect(ArenaDefinition.forVariant(PintaVariant.clasica).name, 'Plaza');
+      expect(
+        ArenaDefinition.forVariant(PintaVariant.mitosis).name,
+        'Laberinto',
+      );
+      expect(ArenaDefinition.forVariant(PintaVariant.parkour).name, 'Circuito');
+      expect(ArenaDefinition.forVariant(PintaVariant.congelada).name, 'Patio');
+    });
+
+    for (final MapEntry(key: nombre, value: arena) in arenas.entries) {
+      test('$nombre tiene boli y obstáculos saltables', () {
+        expect(arena.boliZones, isNotEmpty);
+        expect(arena.obstacles.any((o) => o.isJumpable), isTrue);
+      });
+
+      for (final n in [8, 16]) {
+        test('$nombre: los $n puntos de spawn son válidos', () {
+          final spawns = arena.spawnPoints(n);
+          for (final s in spawns) {
+            expect(s.x, inInclusiveRange(19, arena.size.x - 19));
+            expect(s.y, inInclusiveRange(19, arena.size.y - 19));
+            for (final obs in arena.obstacles) {
+              expect(resolveCircleVsRect(s, 19, obs), isNull);
+            }
+            for (final zone in arena.boliZones) {
+              expect(zone.contains(s), isFalse);
+            }
+          }
+        });
+      }
+
+      test('$nombre: las zonas boli no quedan dentro de obstáculos', () {
+        for (final zone in arena.boliZones) {
+          for (final obs in arena.obstacles) {
+            expect(obs.containsPoint(zone.center), isFalse);
           }
         }
       });

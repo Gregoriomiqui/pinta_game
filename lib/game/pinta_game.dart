@@ -41,7 +41,7 @@ class PintaGame extends FlameGame with KeyboardEvents {
     Random? rng,
     this.onRoundFinished,
   }) : participants = participants ?? defaultParticipants(playerCount),
-       arena = arena ?? ArenaDefinition.plaza(),
+       arena = arena ?? ArenaDefinition.forVariant(config.variant),
        _rng = rng ?? Random(),
        super(
          camera: CameraComponent.withFixedResolution(
@@ -80,7 +80,7 @@ class PintaGame extends FlameGame with KeyboardEvents {
   double _hudTimer = 0;
   bool _reported = false;
 
-  /// Traspasos de la pinta ocurridos en la ronda.
+  /// Pintas ocurridas en la ronda (no cuenta los rescates).
   int tagCount = 0;
 
   int get playerCount => participants.length;
@@ -133,7 +133,7 @@ class PintaGame extends FlameGame with KeyboardEvents {
     }
 
     round = RoundController(
-      mode: PintaModeController(config),
+      mode: PintaModeController.forVariant(config),
       players: [for (final p in players) p.state],
       qualifyTarget: qualifyTarget,
       rng: _rng,
@@ -228,12 +228,10 @@ class PintaGame extends FlameGame with KeyboardEvents {
     round.update(dt);
 
     if (round.phase == RoundPhase.playing) {
-      final tags = detectTags(players, round);
-      tagCount += tags.length;
-      for (final (a, b) in tags) {
-        // Tras el traspaso, quien pintó es el que ya no la lleva.
-        final tagger = a.state.isIt ? b : a;
-        roundStats[tagger.state.id]!.tagsGiven++;
+      for (final contact in detectTags(players, round)) {
+        if (!contact.isTag) continue;
+        tagCount++;
+        roundStats[contact.actor.state.id]!.tagsGiven++;
       }
       updateBoli(players, arena, round);
     }

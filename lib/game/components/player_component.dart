@@ -29,6 +29,8 @@ class PlayerComponent extends PositionComponent {
   static const Color _itColor = Color(0xFFE53935);
   static const Color _itRingColor = Color(0x73FF5252);
   static const Color _safeRingColor = Color(0x9940C4FF);
+  static const Color _frozenColor = Color(0xFFB3E5FC);
+  static const Color _frozenRingColor = Color(0xFFE1F5FE);
   static const Color _shadowColor = Color(0x40000000);
   static const Color _footColor = Color(0xDD000000);
   static const Color _white = Color(0xFFFFFFFF);
@@ -75,7 +77,7 @@ class PlayerComponent extends PositionComponent {
       (state.immunityTimer > 0 ? config.escapeBoostMultiplier : 1.0);
 
   bool triggerJump() {
-    if (state.isEliminated || isAirborne) return false;
+    if (state.isEliminated || state.isFrozen || isAirborne) return false;
     _zVelocity = jumpVelocity;
     _scaleX = 0.80;
     _scaleY = 1.25;
@@ -83,7 +85,9 @@ class PlayerComponent extends PositionComponent {
   }
 
   bool triggerDive() {
-    if (state.isEliminated || _diveCooldown > 0) return false;
+    if (state.isEliminated || state.isFrozen || _diveCooldown > 0) {
+      return false;
+    }
     if (moveInput.length2 > 0.0001) {
       _diveDir
         ..setFrom(moveInput)
@@ -103,6 +107,14 @@ class PlayerComponent extends PositionComponent {
     super.update(dt);
     if (state.isEliminated) {
       velocity.setZero();
+      return;
+    }
+    if (state.isFrozen) {
+      velocity.setZero();
+      zHeight = 0;
+      _zVelocity = 0;
+      _diveTimer = 0;
+      _walkPhase = 0;
       return;
     }
 
@@ -176,7 +188,9 @@ class PlayerComponent extends PositionComponent {
       Paint()..color = _shadowColor,
     );
 
-    if (state.isIt) {
+    if (state.isFrozen) {
+      _drawRing(canvas, center, bodyRadius + 7, _frozenRingColor, 4);
+    } else if (state.isIt) {
       _drawRing(canvas, center, bodyRadius + 7, _itRingColor, 4);
     } else if (state.isInBoli || state.immunityTimer > 0) {
       _drawRing(canvas, center, bodyRadius + 6, _safeRingColor, 3);
@@ -186,9 +200,13 @@ class PlayerComponent extends PositionComponent {
     final blinkOff =
         state.immunityTimer > 0 && (_blinkClock * 10).floor().isOdd;
     final alpha = blinkOff ? 0.35 : 1.0;
-    final bodyColor = (state.isIt ? _itColor : baseColor).withValues(
-      alpha: alpha,
-    );
+    final bodyColor =
+        (state.isFrozen
+                ? _frozenColor
+                : state.isIt
+                ? _itColor
+                : baseColor)
+            .withValues(alpha: alpha);
 
     final stride = sin(_walkPhase) * 6;
 

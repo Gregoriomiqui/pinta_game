@@ -38,6 +38,7 @@ class TournamentController {
   final List<String> _alive;
   final List<List<String>> _eliminatedByRound = [];
   final Map<String, PlayerStats> _stats = {};
+  PintaVariant? _lastVariant;
 
   int get roundIndex => _eliminatedByRound.length;
   int get roundNumber => roundIndex + 1;
@@ -55,7 +56,14 @@ class TournamentController {
 
   bool isAlive(String id) => _alive.contains(id);
 
-  PintaVariant pickVariant() => variantPool[_rng.nextInt(variantPool.length)];
+  /// Sortea la variante de la próxima ronda, sin repetir la anterior si
+  /// hay más de una para elegir.
+  PintaVariant pickVariant() {
+    final options = variantPool.length > 1
+        ? variantPool.where((v) => v != _lastVariant).toList()
+        : variantPool;
+    return _lastVariant = options[_rng.nextInt(options.length)];
+  }
 
   void applyResult(RoundResult result) {
     if (isOver) throw StateError('El torneo ya terminó');
