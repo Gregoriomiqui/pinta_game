@@ -1,5 +1,7 @@
 import '../arena/arena_definition.dart';
+import '../arena/color_tile_grid.dart';
 import '../components/player_component.dart';
+import '../core/color_cycle.dart';
 import '../core/round_controller.dart';
 import '../physics/circle_rect.dart';
 
@@ -97,5 +99,21 @@ void updateBoli(
     } else if (!inside && p.state.isInBoli) {
       round.mode.leaveBoli(p.state);
     }
+  }
+}
+
+/// Pinta colores: marca a quien está parado sobre el color que protege.
+/// Sin anunciador nadie está a salvo por color.
+void updateSafeColors(
+  List<PlayerComponent> players,
+  ColorTileGrid? grid,
+  ColorCycle? cycle,
+) {
+  for (final p in players) {
+    p.state.isOnSafeColor =
+        grid != null &&
+        cycle != null &&
+        !p.state.isEliminated &&
+        cycle.protects(grid.colorAt(p.position));
   }
 }

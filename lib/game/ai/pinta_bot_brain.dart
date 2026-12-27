@@ -7,7 +7,24 @@ import '../core/pinta_player_state.dart';
 import '../physics/circle_rect.dart';
 import 'bot_types.dart';
 
-enum BotAIState { chase, flee, seekBoli, inBoli, rescue, wander }
+enum BotAIState {
+  chase,
+  flee,
+  seekBoli,
+  inBoli,
+  rescue,
+  wander,
+
+  /// Pinta colores: ir (o quedarse) sobre el color seguro.
+  seekColor,
+
+  /// Pinta con balón: un atacante va a buscar el balón suelto.
+  fetchBall,
+
+  /// Pinta con balón: un atacante sin balón se acerca a los defensores
+  /// para recibir un pase.
+  support,
+}
 
 /// Cerebro de un bot: una máquina de estados que elige qué hacer y
 /// steering behaviors que deciden hacia dónde moverse.
@@ -33,6 +50,12 @@ class PintaBotBrain {
   static const double wallMargin = 65;
   static const double feelerLength = 70;
   static const double avoidWeight = 1.6;
+  static const double safeColorRange = 700;
+  static const double safeColorArrive = 25;
+  static const double passHoldSec = 0.8;
+  static const double passRange = 650;
+  static const double passAdvantage = 150;
+  static const double supportDistance = 110;
 
   final BotPersonality personality;
   final Random _rng;
@@ -41,6 +64,8 @@ class PintaBotBrain {
   double _decisionTimer = 0;
   Vector2? _wanderTarget;
   double _wanderTimer = 0;
+  double _holdTimer = 0;
+  BotContext _context = const BotContext();
 
   BotDecision update({
     required double dt,
@@ -48,9 +73,18 @@ class PintaBotBrain {
     required PintaPlayerState myState,
     required List<BotPerceptionPlayer> others,
     required ArenaDefinition arena,
+    BotContext context = const BotContext(),
   }) {
     final decision = BotDecision();
+    _context = context;
     if (myState.isEliminated || myState.isFrozen) return decision;
+
+    if (myState.hasBall) {
+      _holdTimer += dt;
+      if (_holdTimer >= passHoldSec) _maybePass(myPos, others, decision);
+    } else {
+      _holdTimer = 0;
+    }
 
     // Un cambio de rol propio (me pintaron, entré a boli) se atiende de
     // inmediato, sin esperar el tiempo de reacción.
@@ -65,12 +99,15 @@ class PintaBotBrain {
     }
 
     final desired = switch (currentState) {
-      BotAIState.chase => _chase(myPos, others, arena, decision, dt),
+      BotAIState.chase => _chase(myPos, myState, others, arena, decision, dt),
       BotAIState.flee => _flee(myPos, others, arena),
       BotAIState.seekBoli => _seekBoli(myPos, others, arena),
       BotAIState.inBoli => _inBoli(myPos, myState, others, arena),
       BotAIState.rescue => _rescue(myPos, others, arena, dt),
       BotAIState.wander => _wander(myPos, arena, dt),
+      BotAIState.seekColor => _seekColor(myPos),
+      BotAIState.fetchBall => _fetchBall(myPos, arena, dt),
+      BotAIState.support => _support(myPos, others, arena, dt),
     };
     if (desired.length2 < 1e-6) return decision;
 
@@ -109,6 +146,17 @@ class PintaBotBrain {
     }
     if (me.isInBoli) {
       currentState = BotAIState.inBoli;
+      return;
+    }
+    if (me.team == TeamId.atacantes) {
+      currentState = _context.looseBall != null
+          ? BotAIState.fetchBall
+          : BotAIState.support;
+      return;
+    }
+    final safe = _context.safeSpot;
+    if (safe != null && myPos.distanceTo(safe) < safeColorRange) {
+      currentState = BotAIState.seekColor;
       return;
     }
 
@@ -150,7 +198,69 @@ class PintaBotBrain {
 
   /// Sin amenaza cerca: rescatar a un congelado si hay, si no deambular.
   BotAIState _idleState(List<BotPerceptionPlayer> others) =>
-      others.any(_isRescuable) ? BotAIState.rescue : BotAIState.wander;
+      _context.canRescue && others.any(_isRescuable)
+      ? BotAIState.rescue
+      : BotAIState.wander;
+
+  /// Pinta con balón: los compañeros no son presa ni amenaza.
+  bool _sameTeam(PintaPlayerState me, PintaPlayerState other) =>
+      me.team != TeamId.ninguno && me.team == other.team;
+
+  Vector2 _seekColor(Vector2 myPos) {
+    final safe = _context.safeSpot;
+    if (safe == null) return Vector2.zero();
+    final diff = safe - myPos;
+    return diff.length < safeColorArrive ? Vector2.zero() : diff;
+  }
+
+  Vector2 _fetchBall(Vector2 myPos, ArenaDefinition arena, double dt) {
+    final ball = _context.looseBall;
+    if (ball == null) return _wander(myPos, arena, dt);
+    return ball - myPos;
+  }
+
+  Vector2 _support(
+    Vector2 myPos,
+    List<BotPerceptionPlayer> others,
+    ArenaDefinition arena,
+    double dt,
+  ) {
+    final target = _nearest(myPos, others.where(_isPassTarget));
+    if (target == null) return _wander(myPos, arena, dt);
+    final diff = target.position - myPos;
+    return diff.length < supportDistance ? Vector2.zero() : diff;
+  }
+
+  bool _isPassTarget(BotPerceptionPlayer p) =>
+      p.state.team == TeamId.defensores && p.state.canBeTagged;
+
+  /// Pasa el balón si un compañero quedó bastante más cerca de un defensor.
+  void _maybePass(
+    Vector2 myPos,
+    List<BotPerceptionPlayer> others,
+    BotDecision decision,
+  ) {
+    final targets = others.where(_isPassTarget).toList();
+    if (targets.isEmpty) return;
+    double distToTargets(Vector2 from) =>
+        targets.map((t) => from.distanceTo(t.position)).reduce(min);
+
+    BotPerceptionPlayer? best;
+    var bestDist = distToTargets(myPos) - passAdvantage;
+    for (final mate in others) {
+      final s = mate.state;
+      if (s.team != TeamId.atacantes || s.isFrozen || s.isEliminated) continue;
+      if (myPos.distanceTo(mate.position) > passRange) continue;
+      final d = distToTargets(mate.position);
+      if (d < bestDist) {
+        bestDist = d;
+        best = mate;
+      }
+    }
+    if (best == null) return;
+    decision.passTarget = best.position + best.velocity * predictionSec;
+    _holdTimer = 0;
+  }
 
   bool _isRescuable(BotPerceptionPlayer p) =>
       p.state.isFrozen && !p.state.isEliminated;
@@ -168,12 +278,16 @@ class PintaBotBrain {
 
   Vector2 _chase(
     Vector2 myPos,
+    PintaPlayerState me,
     List<BotPerceptionPlayer> others,
     ArenaDefinition arena,
     BotDecision decision,
     double dt,
   ) {
-    final target = _nearest(myPos, others.where((p) => p.state.canBeTagged));
+    final target = _nearest(
+      myPos,
+      others.where((p) => p.state.canBeTagged && !_sameTeam(me, p.state)),
+    );
     // Nadie pintable (todos en boli o inmunes): rondar en vez de detenerse.
     if (target == null) return _wander(myPos, arena, dt);
 

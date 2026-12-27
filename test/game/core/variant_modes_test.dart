@@ -1,12 +1,16 @@
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pinta_game/game/core/color_cycle.dart';
+import 'package:pinta_game/game/core/modes/balon_mode.dart';
+import 'package:pinta_game/game/core/modes/colores_mode.dart';
 import 'package:pinta_game/game/core/modes/congelada_mode.dart';
 import 'package:pinta_game/game/core/modes/mitosis_mode.dart';
 import 'package:pinta_game/game/core/pinta_config.dart';
 import 'package:pinta_game/game/core/pinta_mode_controller.dart';
 import 'package:pinta_game/game/core/pinta_player_state.dart';
 import 'package:pinta_game/game/core/round_controller.dart';
+import 'package:pinta_game/game/core/tournament_controller.dart';
 
 List<PintaPlayerState> crearJugadores(int n) =>
     List.generate(n, (i) => PintaPlayerState(id: 'p$i'));
@@ -54,6 +58,8 @@ void main() {
 
       expect(reglas(PintaVariant.mitosis), isA<MitosisMode>());
       expect(reglas(PintaVariant.congelada), isA<CongeladaMode>());
+      expect(reglas(PintaVariant.colores), isA<ColoresMode>());
+      expect(reglas(PintaVariant.balonEquipos), isA<BalonMode>());
       expect(reglas(PintaVariant.clasica).runtimeType, PintaModeController);
       expect(reglas(PintaVariant.parkour).runtimeType, PintaModeController);
     });
@@ -74,13 +80,8 @@ void main() {
       expect(congelada.unfreezeImmunitySec, 1.5);
     });
 
-    test('el torneo puede sortear cuatro variantes', () {
-      expect(playableVariants, [
-        PintaVariant.clasica,
-        PintaVariant.mitosis,
-        PintaVariant.parkour,
-        PintaVariant.congelada,
-      ]);
+    test('el torneo puede sortear todas las variantes', () {
+      expect(playableVariants, PintaVariant.values);
     });
   });
 
@@ -282,4 +283,200 @@ void main() {
 
     expect(eliminados(3), eliminados(3));
   });
+
+  group('ciclo de colores', () {
+    test('anuncia, activa y cambia a otro color', () {
+      final c = ColorCycle(rng: Random(3), warningSec: 1, activeSec: 2);
+      final primero = c.current;
+      expect(c.phase, ColorPhase.warning);
+      expect(c.protects(primero), isFalse);
+
+      c.update(1.01);
+      expect(c.phase, ColorPhase.active);
+      expect(c.protects(primero), isTrue);
+      expect(c.protects(null), isFalse);
+
+      c.update(2);
+      expect(c.phase, ColorPhase.warning);
+      expect(c.current, isNot(primero));
+    });
+
+    test('un paso largo no se salta fases', () {
+      final c = ColorCycle(rng: Random(4), warningSec: 1, activeSec: 2);
+      c.update(3.5); // aviso 1 + activo 2 + 0.5 del siguiente aviso
+      expect(c.phase, ColorPhase.warning);
+      expect(c.phaseRemaining, closeTo(0.5, 1e-9));
+    });
+  });
+
+  group('colores', () {
+    test('la ronda avanza el anunciador', () {
+      final r = rondaEnJuego(PintaVariant.colores, jugadores: 6, cupo: 3);
+      final cycle = r.mode.colorCycle!;
+      final antes = cycle.phaseRemaining;
+      avanzar(r, 0.5);
+      expect(cycle.phaseRemaining, lessThan(antes));
+    });
+
+    test('quien pisa el color seguro no puede ser pintado', () {
+      final r = rondaEnJuego(PintaVariant.colores, jugadores: 6, cupo: 3);
+      final [a, b, ...] = r.players;
+      a.isIt = true;
+      b.isOnSafeColor = true;
+      expect(r.reportContact(a, b), isFalse);
+      expect(b.isIt, isFalse);
+
+      b.isOnSafeColor = false;
+      expect(r.reportContact(a, b), isTrue);
+      expect(b.isIt, isTrue);
+    });
+
+    test('las otras variantes no tienen anunciador', () {
+      final r = rondaEnJuego(PintaVariant.clasica, jugadores: 6, cupo: 3);
+      expect(r.mode.colorCycle, isNull);
+    });
+  });
+
+  group('balón', () {
+    RoundController rondaBalon({int jugadores = 8, double duracion = 60}) {
+      final r = RoundController(
+        mode: PintaModeController.forVariant(
+          PintaVariantConfig.preset(PintaVariant.balonEquipos)
+              .copyForTest(duracion),
+        ),
+        players: crearJugadores(jugadores),
+        qualifyTarget: jugadores ~/ 2,
+        rng: Random(1),
+      );
+      avanzar(r, 3.1);
+      expect(r.phase, RoundPhase.playing);
+      return r;
+    }
+
+    List<PintaPlayerState> equipo(RoundController r, TeamId t) =>
+        r.players.where((p) => p.team == t).toList();
+
+    test('arma dos equipos parejos y un atacante lleva el balón', () {
+      final r = rondaBalon();
+      expect(equipo(r, TeamId.atacantes), hasLength(4));
+      expect(equipo(r, TeamId.defensores), hasLength(4));
+      final conBalon = r.players.where((p) => p.hasBall).toList();
+      expect(conBalon, hasLength(1));
+      expect(conBalon.single.team, TeamId.atacantes);
+      expect(conBalon.single.isIt, isTrue);
+    });
+
+    test('solo pinta quien lleva el balón, y el pintado queda fuera', () {
+      final r = rondaBalon();
+      final atacantes = equipo(r, TeamId.atacantes);
+      final defensor = equipo(r, TeamId.defensores).first;
+      final portador = atacantes.firstWhere((p) => p.hasBall);
+      final sinBalon = atacantes.firstWhere((p) => !p.hasBall);
+
+      expect(r.reportContact(sinBalon, defensor), isFalse);
+      expect(r.reportContact(portador, sinBalon), isFalse);
+      expect(r.reportContact(defensor, portador), isTrue);
+      expect(defensor.isFrozen, isTrue);
+      expect(defensor.isIt, isFalse);
+      expect(r.phase, RoundPhase.playing);
+    });
+
+    test('quien recibe el balón pasa a ser el que pinta', () {
+      final r = rondaBalon();
+      final atacantes = equipo(r, TeamId.atacantes);
+      final portador = atacantes.firstWhere((p) => p.hasBall);
+      final receptor = atacantes.firstWhere((p) => !p.hasBall);
+      portador.hasBall = false;
+      receptor.hasBall = true;
+      avanzar(r, 0.05);
+      expect(portador.isIt, isFalse);
+      expect(receptor.isIt, isTrue);
+    });
+
+    test('si quedan fuera todos los defensores clasifican los atacantes', () {
+      final r = rondaBalon();
+      final portador = r.players.firstWhere((p) => p.hasBall);
+      for (final d in equipo(r, TeamId.defensores)) {
+        r.reportContact(portador, d);
+      }
+      expect(r.phase, RoundPhase.finished);
+      expect(r.result!.qualifiedIds.toSet(), {
+        for (final p in equipo(r, TeamId.atacantes)) p.id,
+      });
+    });
+
+    test(
+      'si se acaba el reloj clasifican los defensores, incluso los fuera',
+      () {
+        final r = rondaBalon(duracion: 5);
+        final portador = r.players.firstWhere((p) => p.hasBall);
+        final pintado = equipo(r, TeamId.defensores).first;
+        r.reportContact(portador, pintado);
+
+        avanzar(r, 6);
+        expect(r.phase, RoundPhase.finished);
+        expect(r.result!.qualifiedIds.toSet(), {
+          for (final p in equipo(r, TeamId.defensores)) p.id,
+        });
+        expect(r.result!.qualifiedIds, contains(pintado.id));
+      },
+    );
+
+    test('un defensor fuera no puede ser rescatado', () {
+      final r = rondaBalon();
+      final portador = r.players.firstWhere((p) => p.hasBall);
+      final [d1, d2, ...] = equipo(r, TeamId.defensores);
+      r.reportContact(portador, d1);
+      expect(r.reportContact(d2, d1), isFalse);
+      expect(d1.isFrozen, isTrue);
+    });
+  });
+
+  group('sorteo de balón en el torneo', () {
+    test('solo sale cuando clasifica la mitad', () {
+      final t = TournamentController(
+        playerIds: [for (var i = 0; i < 16; i++) 'p$i'],
+        variantPool: const [PintaVariant.balonEquipos, PintaVariant.clasica],
+        rng: Random(1),
+      );
+      final vistas = {for (var i = 0; i < 10; i++) t.pickVariant()};
+      expect(vistas, contains(PintaVariant.balonEquipos));
+
+      t.applyResult(
+        RoundResult(
+          qualifiedIds: [for (var i = 0; i < 8; i++) 'p$i'],
+          eliminatedIds: [for (var i = 8; i < 16; i++) 'p$i'],
+        ),
+      );
+      t.applyResult(
+        RoundResult(
+          qualifiedIds: [for (var i = 0; i < 4; i++) 'p$i'],
+          eliminatedIds: [for (var i = 4; i < 8; i++) 'p$i'],
+        ),
+      );
+      // Final: 4 jugadores, 1 cupo.
+      for (var i = 0; i < 10; i++) {
+        expect(t.pickVariant(), isNot(PintaVariant.balonEquipos));
+      }
+    });
+
+    test('si el pozo solo tiene balón, lo usa igual', () {
+      final t = TournamentController(
+        playerIds: ['a', 'b', 'c', 'd'],
+        stages: const [1],
+        variantPool: const [PintaVariant.balonEquipos],
+        rng: Random(1),
+      );
+      expect(t.pickVariant(), PintaVariant.balonEquipos);
+    });
+  });
+}
+
+extension on PintaVariantConfig {
+  PintaVariantConfig copyForTest(double duracion) => PintaVariantConfig(
+    variant: variant,
+    roundDurationSec: duracion,
+    drainHealthWhileIt: drainHealthWhileIt,
+    taggerSpeedMultiplier: taggerSpeedMultiplier,
+  );
 }

@@ -13,9 +13,12 @@ import 'package:flutter/widgets.dart' show KeyEventResult;
 import '../ui/hud/pinta_hud_data.dart';
 import 'ai/bot_driver.dart';
 import 'ai/bot_personalities.dart';
+import 'ai/bot_types.dart';
 import 'ai/pinta_bot_brain.dart';
 import 'arena/arena_definition.dart';
+import 'arena/color_tile_grid.dart';
 import 'components/arena_component.dart';
+import 'components/ball_component.dart';
 import 'components/player_component.dart';
 import 'core/pinta_config.dart';
 import 'core/pinta_mode_controller.dart';
@@ -77,6 +80,12 @@ class PintaGame extends FlameGame with KeyboardEvents {
   late final JoystickComponent joystick;
   late PlayerComponent _cameraTarget;
 
+  /// Pinta colores: las baldosas del piso. Null en otras variantes.
+  ColorTileGrid? colorGrid;
+
+  /// Pinta con balón: el balón. Null en otras variantes.
+  BallComponent? ball;
+
   double _hudTimer = 0;
   bool _reported = false;
 
@@ -100,8 +109,6 @@ class PintaGame extends FlameGame with KeyboardEvents {
   @override
   Future<void> onLoad() async {
     await super.onLoad();
-
-    world.add(ArenaComponent(arena));
 
     final spawns = arena.spawnPoints(participants.length);
     for (var i = 0; i < participants.length; i++) {
@@ -139,6 +146,24 @@ class PintaGame extends FlameGame with KeyboardEvents {
       rng: _rng,
     );
 
+    final cycle = round.mode.colorCycle;
+    if (cycle != null) {
+      colorGrid = ColorTileGrid.random(
+        arena.size,
+        Random(_rng.nextInt(1 << 31)),
+      );
+    }
+    world.add(ArenaComponent(arena, grid: colorGrid, cycle: cycle));
+
+    if (config.variant == PintaVariant.balonEquipos) {
+      final b = BallComponent(position: arena.center);
+      for (final p in players) {
+        if (p.state.hasBall) b.giveTo(p);
+      }
+      ball = b;
+      world.add(b);
+    }
+
     joystick = JoystickComponent(
       knob: CircleComponent(
         radius: 24,
@@ -165,9 +190,38 @@ class PintaGame extends FlameGame with KeyboardEvents {
     if (round.phase == RoundPhase.playing) localPlayer?.triggerJump();
   }
 
+  /// Dive, o pase si el humano lleva el balón.
   void dive() {
-    if (round.phase == RoundPhase.playing) localPlayer?.triggerDive();
+    final local = localPlayer;
+    if (round.phase != RoundPhase.playing || local == null) return;
+    if (local.state.hasBall && ball != null) {
+      final aim = local.moveInput.length2 > 0.0001
+          ? local.moveInput
+          : local.facing;
+      passBall(
+        local,
+        aimPass(local.position, aim, [
+          for (final p in players)
+            if (!identical(p, local) && _isReceiver(p)) p.position,
+        ]),
+      );
+      return;
+    }
+    local.triggerDive();
   }
+
+  /// Pinta con balón: [passer] lanza el balón hacia [target].
+  void passBall(PlayerComponent passer, Vector2 target) {
+    final b = ball;
+    if (b == null || !identical(b.carrier, passer)) return;
+    b.passTowards(target);
+    passer.state.hasBall = false;
+  }
+
+  bool _isReceiver(PlayerComponent p) =>
+      p.state.team == TeamId.atacantes &&
+      !p.state.isEliminated &&
+      !p.state.isFrozen;
 
   void spectateNext() => _spectateStep(1);
 
@@ -203,8 +257,27 @@ class PintaGame extends FlameGame with KeyboardEvents {
         local.moveInput.setZero();
       }
     }
+    final canRescue = config.variant == PintaVariant.congelada;
+    final cycle = round.mode.colorCycle;
+    final grid = colorGrid;
+    final b = ball;
+    final looseBall = b != null && b.isLoose ? b.position : null;
     for (final bot in _bots) {
-      bot.update(dt, playing: playing, players: players, arena: arena);
+      final safeSpot = grid != null && cycle != null
+          ? grid.nearestTileCenter(bot.player.position, cycle.current)
+          : null;
+      bot.update(
+        dt,
+        playing: playing,
+        players: players,
+        arena: arena,
+        context: BotContext(
+          canRescue: canRescue,
+          safeSpot: safeSpot,
+          looseBall: looseBall,
+        ),
+        onPass: passBall,
+      );
     }
 
     super.update(dt);
@@ -223,9 +296,12 @@ class PintaGame extends FlameGame with KeyboardEvents {
           roundStats[p.state.id]!.secondsAsIt += step;
         }
       }
+      b?.step(step, players, arena);
     }
+    if (b != null) b.priority = b.position.y.toInt() + 1;
 
     round.update(dt);
+    updateSafeColors(players, grid, cycle);
 
     if (round.phase == RoundPhase.playing) {
       for (final contact in detectTags(players, round)) {

@@ -1,5 +1,8 @@
 import 'dart:math';
 
+import 'color_cycle.dart';
+import 'modes/balon_mode.dart';
+import 'modes/colores_mode.dart';
 import 'modes/congelada_mode.dart';
 import 'modes/mitosis_mode.dart';
 import 'pinta_config.dart';
@@ -15,6 +18,8 @@ class PintaModeController {
       switch (config.variant) {
         PintaVariant.mitosis => MitosisMode(config),
         PintaVariant.congelada => CongeladaMode(config),
+        PintaVariant.colores => ColoresMode(config),
+        PintaVariant.balonEquipos => BalonMode(config),
         _ => PintaModeController(config),
       };
 
@@ -99,6 +104,19 @@ class PintaModeController {
 
   /// True si [p] clasificaría si la ronda terminara ahora.
   bool isSurvivor(PintaPlayerState p) => !p.isEliminated;
+
+  /// True si la ronda ya está decidida y debe terminar.
+  bool shouldEnd(List<PintaPlayerState> players, int qualifyTarget) =>
+      players.where(isSurvivor).length <= qualifyTarget;
+
+  /// Se llama una vez por paso de juego, antes de actualizar jugadores.
+  void updateRound(double dt, List<PintaPlayerState> players) {}
+
+  /// Se llama al acabarse el reloj, antes de eliminar a nadie.
+  void onTimeUp(List<PintaPlayerState> players) {}
+
+  /// Pinta colores: el anunciador. Null en las demás variantes.
+  ColorCycle? get colorCycle => null;
 
   /// Al acabarse el reloj, los de menor rango caen primero.
   int timeUpRank(PintaPlayerState p) => p.isIt ? 0 : 1;

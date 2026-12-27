@@ -63,8 +63,46 @@ class ArenaDefinition {
     PintaVariant.mitosis => ArenaDefinition.laberinto(),
     PintaVariant.parkour => ArenaDefinition.circuito(),
     PintaVariant.congelada => ArenaDefinition.patio(),
+    PintaVariant.colores => ArenaDefinition.patioDeColores(),
+    PintaVariant.balonEquipos => ArenaDefinition.cancha(),
     _ => ArenaDefinition.plaza(),
   };
+
+  /// Patio de baldosas de colores: casi despejado, para correr de un color
+  /// a otro. Sin boli: el refugio son los colores.
+  factory ArenaDefinition.patioDeColores() {
+    return ArenaDefinition(
+      name: 'Patio de colores',
+      size: Vector2(1600, 1000),
+      obstacles: [
+        RectObstacle(Vector2(800, 500), Vector2(30, 30)),
+        RectObstacle(Vector2(560, 500), Vector2(14, 60), isJumpable: true),
+        RectObstacle(Vector2(1040, 500), Vector2(14, 60), isJumpable: true),
+      ],
+      boliZones: const [],
+    );
+  }
+
+  /// Cancha para pinta con balón: dos pilares que cortan los pases por el
+  /// centro, vallas saltables y un boli en cada esquina.
+  factory ArenaDefinition.cancha() {
+    return ArenaDefinition(
+      name: 'Cancha',
+      size: Vector2(1600, 1000),
+      obstacles: [
+        RectObstacle(Vector2(600, 500), Vector2(25, 60)),
+        RectObstacle(Vector2(1000, 500), Vector2(25, 60)),
+        RectObstacle(Vector2(800, 330), Vector2(100, 14), isJumpable: true),
+        RectObstacle(Vector2(800, 670), Vector2(100, 14), isJumpable: true),
+        RectObstacle(Vector2(200, 500), Vector2(14, 100), isJumpable: true),
+        RectObstacle(Vector2(1400, 500), Vector2(14, 100), isJumpable: true),
+      ],
+      boliZones: [
+        BoliZone(Vector2(100, 150), 50),
+        BoliZone(Vector2(1500, 850), 50),
+      ],
+    );
+  }
 
   /// Laberinto: muros sólidos que arman pasillos y muros bajos saltables
   /// que sirven de atajo.

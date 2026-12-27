@@ -17,7 +17,9 @@ String variantObjective(PintaVariant v) => switch (v) {
   PintaVariant.mitosis =>
     'Cada pintado se suma a perseguir. ¡Que no te pillen!',
   PintaVariant.colores => 'Párate en el color anunciado para estar a salvo.',
-  PintaVariant.balonEquipos => 'Solo quien tiene el balón puede pintar.',
+  PintaVariant.balonEquipos =>
+    'Solo pinta quien tiene el balón. Atacantes: ¡pínténlos a todos! '
+        'Defensores: aguanten hasta el final.',
   PintaVariant.parkour => 'Ronda corta y rápida: esquiva y sobrevive.',
   PintaVariant.congelada =>
     'Si te pintan quedas congelado hasta que un amigo te salve.',

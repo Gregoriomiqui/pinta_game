@@ -40,6 +40,13 @@ class PintaVariantConfig {
       roundDurationSec: 60,
       drainHealthWhileIt: false,
     ),
+    PintaVariant.balonEquipos => PintaVariantConfig(
+      variant: variant,
+      roundDurationSec: 60,
+      drainHealthWhileIt: false,
+      // Quien lleva el balón corre un poco más lento: conviene pasarlo.
+      taggerSpeedMultiplier: 0.9,
+    ),
     _ => PintaVariantConfig(variant: variant),
   };
 
@@ -60,12 +67,7 @@ class PintaVariantConfig {
 }
 
 /// Variantes que el torneo puede sortear.
-const List<PintaVariant> playableVariants = [
-  PintaVariant.clasica,
-  PintaVariant.mitosis,
-  PintaVariant.parkour,
-  PintaVariant.congelada,
-];
+const List<PintaVariant> playableVariants = PintaVariant.values;
 
 /// Un perseguidor por cada 5 a 6 jugadores vivos, mínimo 1.
 int taggerCountFor(int alivePlayers) => max(1, (alivePlayers / 5.5).round());

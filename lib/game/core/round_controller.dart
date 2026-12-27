@@ -74,6 +74,8 @@ class RoundController {
       return;
     }
 
+    mode.updateRound(step, players);
+
     for (final p in players) {
       final wasAlive = !p.isEliminated;
       mode.updatePlayer(p, step);
@@ -88,6 +90,7 @@ class RoundController {
     timeRemaining -= step;
     if (timeRemaining <= 0) {
       timeRemaining = 0;
+      mode.onTimeUp(players);
       _applyTimeUp();
       _finish();
     }
@@ -106,7 +109,7 @@ class RoundController {
       phase == RoundPhase.playing && mode.tryEnterBoli(p);
 
   bool _endIfDecided() {
-    if (survivorCount > qualifyTarget) return false;
+    if (!mode.shouldEnd(players, qualifyTarget)) return false;
     _finish();
     return true;
   }
