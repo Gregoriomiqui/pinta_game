@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../game/core/round_controller.dart';
 import 'pinta_hud_data.dart';
+import 'round_intro_banner.dart';
 
 class PintaHudOverlay extends StatelessWidget {
   const PintaHudOverlay({
@@ -10,26 +11,40 @@ class PintaHudOverlay extends StatelessWidget {
     required this.hud,
     required this.onJump,
     required this.onDive,
-    required this.onRestart,
+    this.onRestart,
+    this.onSpectatePrevious,
+    this.onSpectateNext,
   });
 
   final ValueListenable<PintaHudData> hud;
   final VoidCallback onJump;
   final VoidCallback onDive;
-  final VoidCallback onRestart;
+
+  /// Si es null, al terminar la ronda no se ofrece "Jugar de nuevo" (el
+  /// torneo muestra su propia pantalla de resultados).
+  final VoidCallback? onRestart;
+  final VoidCallback? onSpectatePrevious;
+  final VoidCallback? onSpectateNext;
 
   @override
   Widget build(BuildContext context) {
     return ValueListenableBuilder<PintaHudData>(
       valueListenable: hud,
       builder: (context, data, _) {
+        final spectating = data.spectatingName;
         return SafeArea(
           child: Stack(
             children: [
               Positioned(top: 12, left: 12, child: _RoleCard(data: data)),
               Positioned(top: 12, right: 12, child: _RoundCard(data: data)),
               if (data.phase == RoundPhase.countdown)
-                Center(child: _BigText('${data.countdownRemaining.ceil()}')),
+                Center(
+                  child: RoundIntroBanner(
+                    variant: data.variant,
+                    countdownRemaining: data.countdownRemaining,
+                  ),
+                ),
+              if (data.showGoBanner) const Center(child: _BigText('¡YA!')),
               if (data.phase == RoundPhase.finished)
                 Center(
                   child: _FinishedPanel(
@@ -37,7 +52,21 @@ class PintaHudOverlay extends StatelessWidget {
                     onRestart: onRestart,
                   ),
                 ),
-              if (data.phase != RoundPhase.finished)
+              if (spectating != null && data.phase != RoundPhase.finished)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 24,
+                  child: Center(
+                    child: _SpectatorBar(
+                      name: spectating,
+                      onPrevious: onSpectatePrevious,
+                      onNext: onSpectateNext,
+                    ),
+                  ),
+                ),
+              if (data.phase != RoundPhase.finished &&
+                  data.role != HudRole.eliminado)
                 Positioned(
                   right: 24,
                   bottom: 24,
@@ -53,6 +82,37 @@ class PintaHudOverlay extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+class _SpectatorBar extends StatelessWidget {
+  const _SpectatorBar({required this.name, this.onPrevious, this.onNext});
+
+  final String name;
+  final VoidCallback? onPrevious;
+  final VoidCallback? onNext;
+
+  @override
+  Widget build(BuildContext context) {
+    return _Panel(
+      color: const Color(0xCC263238),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (onPrevious != null)
+            IconButton(
+              onPressed: onPrevious,
+              icon: const Icon(Icons.chevron_left, color: Color(0xFFFFFFFF)),
+            ),
+          Text('Mirando a $name', style: _textStyle(16)),
+          if (onNext != null)
+            IconButton(
+              onPressed: onNext,
+              icon: const Icon(Icons.chevron_right, color: Color(0xFFFFFFFF)),
+            ),
+        ],
+      ),
     );
   }
 }
@@ -118,10 +178,10 @@ class _RoundCard extends StatelessWidget {
 }
 
 class _FinishedPanel extends StatelessWidget {
-  const _FinishedPanel({required this.qualified, required this.onRestart});
+  const _FinishedPanel({required this.qualified, this.onRestart});
 
   final bool qualified;
-  final VoidCallback onRestart;
+  final VoidCallback? onRestart;
 
   @override
   Widget build(BuildContext context) {
@@ -129,11 +189,13 @@ class _FinishedPanel extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         _BigText(qualified ? '¡CLASIFICASTE!' : 'QUEDASTE FUERA'),
-        const SizedBox(height: 16),
-        ElevatedButton(
-          onPressed: onRestart,
-          child: const Text('Jugar de nuevo'),
-        ),
+        if (onRestart != null) ...[
+          const SizedBox(height: 16),
+          ElevatedButton(
+            onPressed: onRestart,
+            child: const Text('Jugar de nuevo'),
+          ),
+        ],
       ],
     );
   }

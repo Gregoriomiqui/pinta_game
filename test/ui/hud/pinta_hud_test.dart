@@ -175,13 +175,115 @@ void main() {
     testWidgets('al quedar eliminado lo informa', (tester) async {
       await montar(
         tester,
-        const PintaHudData(
-          phase: RoundPhase.finished,
-          role: HudRole.eliminado,
-        ),
+        const PintaHudData(phase: RoundPhase.finished, role: HudRole.eliminado),
       );
       expect(find.text('QUEDASTE FUERA'), findsOneWidget);
       expect(find.text('¡CLASIFICASTE!'), findsNothing);
     });
+  });
+
+  group('PintaHudOverlay en torneo', () {
+    Future<void> montarTorneo(
+      WidgetTester tester,
+      PintaHudData data, {
+      VoidCallback? anterior,
+      VoidCallback? siguiente,
+    }) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: PintaHudOverlay(
+              hud: ValueNotifier(data),
+              onJump: () {},
+              onDive: () {},
+              onSpectatePrevious: anterior,
+              onSpectateNext: siguiente,
+            ),
+          ),
+        ),
+      );
+    }
+
+    testWidgets('la cuenta regresiva presenta la variante', (tester) async {
+      await montarTorneo(
+        tester,
+        const PintaHudData(
+          phase: RoundPhase.countdown,
+          countdownRemaining: 1.5,
+        ),
+      );
+      expect(find.text('Pinta Clásica'), findsOneWidget);
+      expect(find.text('2'), findsOneWidget);
+    });
+
+    testWidgets('al empezar muestra ¡YA! solo un momento', (tester) async {
+      await montarTorneo(
+        tester,
+        const PintaHudData(
+          phase: RoundPhase.playing,
+          roundDuration: 75,
+          timeRemaining: 74.5,
+        ),
+      );
+      expect(find.text('¡YA!'), findsOneWidget);
+
+      await montarTorneo(
+        tester,
+        const PintaHudData(
+          phase: RoundPhase.playing,
+          roundDuration: 75,
+          timeRemaining: 70,
+        ),
+      );
+      expect(find.text('¡YA!'), findsNothing);
+    });
+
+    testWidgets('sin onRestart no ofrece jugar de nuevo', (tester) async {
+      await montarTorneo(
+        tester,
+        const PintaHudData(phase: RoundPhase.finished),
+      );
+      expect(find.text('¡CLASIFICASTE!'), findsOneWidget);
+      expect(find.text('Jugar de nuevo'), findsNothing);
+    });
+
+    testWidgets('mirando: muestra a quién sigue y cambia de jugador', (
+      tester,
+    ) async {
+      var anteriores = 0;
+      var siguientes = 0;
+      await montarTorneo(
+        tester,
+        const PintaHudData(
+          phase: RoundPhase.playing,
+          role: HudRole.eliminado,
+          spectatingName: 'Pancho',
+        ),
+        anterior: () => anteriores++,
+        siguiente: () => siguientes++,
+      );
+
+      expect(find.text('Mirando a Pancho'), findsOneWidget);
+      expect(find.text('SALTO'), findsNothing);
+      expect(find.text('DIVE'), findsNothing);
+
+      await tester.tap(find.byIcon(Icons.chevron_left));
+      await tester.tap(find.byIcon(Icons.chevron_right));
+      expect(anteriores, 1);
+      expect(siguientes, 1);
+    });
+  });
+
+  test('fromRound sin humano lo trata como eliminado', () {
+    final players = List.generate(4, (i) => PintaPlayerState(id: 'p$i'));
+    final d = PintaHudData.fromRound(
+      crearRonda(players),
+      null,
+      spectatingName: 'Coté',
+    );
+    expect(d.role, HudRole.eliminado);
+    expect(d.spectatingName, 'Coté');
+    expect(d.variant, PintaVariant.clasica);
+    expect(d.roundDuration, 75);
   });
 }

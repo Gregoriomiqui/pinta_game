@@ -1,6 +1,13 @@
 import 'dart:math';
 
-enum PintaVariant { clasica, mitosis, colores, balonEquipos, parkour, congelada }
+enum PintaVariant {
+  clasica,
+  mitosis,
+  colores,
+  balonEquipos,
+  parkour,
+  congelada,
+}
 
 class PintaVariantConfig {
   const PintaVariantConfig({

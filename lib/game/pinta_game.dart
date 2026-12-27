@@ -11,7 +11,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show KeyEventResult;
 
 import '../ui/hud/pinta_hud_data.dart';
-import 'ai/dummy_driver.dart';
+import 'ai/bot_driver.dart';
+import 'ai/bot_personalities.dart';
+import 'ai/pinta_bot_brain.dart';
 import 'arena/arena_definition.dart';
 import 'components/arena_component.dart';
 import 'components/player_component.dart';
@@ -19,56 +21,78 @@ import 'core/pinta_config.dart';
 import 'core/pinta_mode_controller.dart';
 import 'core/pinta_player_state.dart';
 import 'core/round_controller.dart';
+import 'core/tournament_controller.dart';
 import 'input/input_mixer.dart';
+import 'participant.dart';
 import 'systems/match_systems.dart';
+
+typedef RoundFinishedCallback = void Function(
+  RoundResult result,
+  Map<String, PlayerStats> stats,
+);
 
 class PintaGame extends FlameGame with KeyboardEvents {
   PintaGame({
-    this.playerCount = 8,
+    List<Participant>? participants,
+    int playerCount = 8,
     this.qualifyTarget = 4,
     this.config = const PintaVariantConfig(variant: PintaVariant.clasica),
     ArenaDefinition? arena,
     Random? rng,
-  })  : arena = arena ?? ArenaDefinition.plaza(),
-        _rng = rng ?? Random(),
-        super(
-          camera: CameraComponent.withFixedResolution(
-            width: viewWidth,
-            height: viewHeight,
-          ),
-        );
+    this.onRoundFinished,
+  }) : participants = participants ?? defaultParticipants(playerCount),
+       arena = arena ?? ArenaDefinition.plaza(),
+       _rng = rng ?? Random(),
+       super(
+         camera: CameraComponent.withFixedResolution(
+           width: viewWidth,
+           height: viewHeight,
+         ),
+       );
 
   static const double viewWidth = 960;
   static const double viewHeight = 540;
   static const double hudIntervalSec = 0.1;
 
-  static const List<Color> _palette = [
-    Color(0xFF42A5F5),
-    Color(0xFFFFCA28),
-    Color(0xFFAB47BC),
-    Color(0xFF26A69A),
-    Color(0xFFFF7043),
-    Color(0xFF8D6E63),
-    Color(0xFFEC407A),
-    Color(0xFF5C6BC0),
-  ];
-
-  final int playerCount;
+  final List<Participant> participants;
   final int qualifyTarget;
   final PintaVariantConfig config;
   final ArenaDefinition arena;
   final Random _rng;
 
+  /// Se llama una sola vez, cuando la ronda termina.
+  final RoundFinishedCallback? onRoundFinished;
+
   final ValueNotifier<PintaHudData> hud = ValueNotifier(const PintaHudData());
   final List<PlayerComponent> players = [];
-  final List<DummyDriver> _dummies = [];
+  final List<BotDriver> _bots = [];
   final Vector2 _keyboardDir = Vector2.zero();
 
-  late final PlayerComponent localPlayer;
+  /// Estadísticas de esta ronda por id de jugador.
+  final Map<String, PlayerStats> roundStats = {};
+
+  /// El jugador humano, o null si ya no participa del torneo.
+  PlayerComponent? localPlayer;
   late final RoundController round;
   late final JoystickComponent joystick;
+  late PlayerComponent _cameraTarget;
 
   double _hudTimer = 0;
+  bool _reported = false;
+
+  /// Traspasos de la pinta ocurridos en la ronda.
+  int tagCount = 0;
+
+  int get playerCount => participants.length;
+
+  /// A quién sigue la cámara.
+  PlayerComponent get cameraTarget => _cameraTarget;
+
+  /// True si el humano no está jugando (eliminado o fuera del torneo).
+  bool get isSpectating {
+    final local = localPlayer;
+    return local == null || local.state.isEliminated;
+  }
 
   @override
   Color backgroundColor() => const Color(0xFF1B3A1F);
@@ -79,21 +103,34 @@ class PintaGame extends FlameGame with KeyboardEvents {
 
     world.add(ArenaComponent(arena));
 
-    final spawns = arena.spawnPoints(playerCount);
-    for (var i = 0; i < playerCount; i++) {
+    final spawns = arena.spawnPoints(participants.length);
+    for (var i = 0; i < participants.length; i++) {
+      final seed = participants[i];
       final player = PlayerComponent(
-        state: PintaPlayerState(id: 'p$i', health: config.maxHealth),
+        state: PintaPlayerState(id: seed.id, health: config.maxHealth),
         config: config,
-        displayName: i == 0 ? 'Tú' : 'Bot $i',
-        baseColor: _palette[i % _palette.length],
-        isHuman: i == 0,
+        displayName: seed.name,
+        baseColor: seed.color,
+        isHuman: seed.isHuman,
         position: spawns[i],
       );
       players.add(player);
       world.add(player);
-      if (i > 0) _dummies.add(DummyDriver(player, _rng));
+      roundStats[seed.id] = PlayerStats();
+      if (seed.isHuman) {
+        localPlayer = player;
+      } else {
+        _bots.add(
+          BotDriver(
+            player: player,
+            brain: PintaBotBrain(
+              personality: BotPersonalities.pick(_rng),
+              rng: Random(_rng.nextInt(1 << 31)),
+            ),
+          ),
+        );
+      }
     }
-    localPlayer = players.first;
 
     round = RoundController(
       mode: PintaModeController(config),
@@ -115,36 +152,59 @@ class PintaGame extends FlameGame with KeyboardEvents {
     );
     camera.viewport.add(joystick);
 
-    camera.follow(localPlayer);
+    _follow(localPlayer ?? players.first);
     camera.setBounds(
       Rectangle.fromLTWH(0, 0, arena.size.x, arena.size.y),
       considerViewport: true,
     );
 
-    hud.value = PintaHudData.fromRound(round, localPlayer.state);
+    _refreshHud();
   }
 
   void jump() {
-    if (round.phase == RoundPhase.playing) localPlayer.triggerJump();
+    if (round.phase == RoundPhase.playing) localPlayer?.triggerJump();
   }
 
   void dive() {
-    if (round.phase == RoundPhase.playing) localPlayer.triggerDive();
+    if (round.phase == RoundPhase.playing) localPlayer?.triggerDive();
+  }
+
+  void spectateNext() => _spectateStep(1);
+
+  void spectatePrevious() => _spectateStep(-1);
+
+  void _spectateStep(int direction) {
+    final start = players.indexOf(_cameraTarget);
+    for (var k = 1; k <= players.length; k++) {
+      final candidate = players[(start + direction * k) % players.length];
+      if (!candidate.state.isEliminated) {
+        _follow(candidate);
+        return;
+      }
+    }
+  }
+
+  void _follow(PlayerComponent target) {
+    _cameraTarget = target;
+    camera.follow(target);
   }
 
   @override
   void update(double dt) {
     final playing = round.phase == RoundPhase.playing;
 
-    if (playing) {
-      localPlayer.moveInput.setFrom(
-        combineInput(_keyboardDir, joystick.relativeDelta),
-      );
-    } else {
-      localPlayer.moveInput.setZero();
+    final local = localPlayer;
+    if (local != null) {
+      if (playing) {
+        local.moveInput.setFrom(
+          combineInput(_keyboardDir, joystick.relativeDelta),
+        );
+      } else {
+        local.moveInput.setZero();
+      }
     }
-    for (final dummy in _dummies) {
-      dummy.update(dt, playing: playing);
+    for (final bot in _bots) {
+      bot.update(dt, playing: playing, players: players, arena: arena);
     }
 
     super.update(dt);
@@ -156,18 +216,49 @@ class PintaGame extends FlameGame with KeyboardEvents {
       p.priority = p.position.y.toInt();
     }
 
+    if (playing) {
+      final step = dt.clamp(0.0, RoundController.maxStepSec).toDouble();
+      for (final p in players) {
+        if (p.state.isIt && !p.state.isEliminated) {
+          roundStats[p.state.id]!.secondsAsIt += step;
+        }
+      }
+    }
+
     round.update(dt);
 
     if (round.phase == RoundPhase.playing) {
-      detectTags(players, round);
+      final tags = detectTags(players, round);
+      tagCount += tags.length;
+      for (final (a, b) in tags) {
+        // Tras el traspaso, quien pintó es el que ya no la lleva.
+        final tagger = a.state.isIt ? b : a;
+        roundStats[tagger.state.id]!.tagsGiven++;
+      }
       updateBoli(players, arena, round);
+    }
+
+    if (isSpectating && _cameraTarget.state.isEliminated) spectateNext();
+
+    if (round.phase == RoundPhase.finished && !_reported) {
+      _reported = true;
+      _refreshHud();
+      onRoundFinished?.call(round.result!, roundStats);
     }
 
     _hudTimer += dt;
     if (_hudTimer >= hudIntervalSec) {
       _hudTimer = 0;
-      hud.value = PintaHudData.fromRound(round, localPlayer.state);
+      _refreshHud();
     }
+  }
+
+  void _refreshHud() {
+    hud.value = PintaHudData.fromRound(
+      round,
+      localPlayer?.state,
+      spectatingName: isSpectating ? _cameraTarget.displayName : null,
+    );
   }
 
   @override
@@ -200,6 +291,10 @@ class PintaGame extends FlameGame with KeyboardEvents {
       if (event.logicalKey == LogicalKeyboardKey.shiftLeft ||
           event.logicalKey == LogicalKeyboardKey.keyK) {
         dive();
+      }
+      if (isSpectating) {
+        if (event.logicalKey == LogicalKeyboardKey.keyQ) spectatePrevious();
+        if (event.logicalKey == LogicalKeyboardKey.keyE) spectateNext();
       }
     }
     return KeyEventResult.handled;

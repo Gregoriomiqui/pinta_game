@@ -1,3 +1,4 @@
+import '../../game/core/pinta_config.dart';
 import '../../game/core/pinta_player_state.dart';
 import '../../game/core/round_controller.dart';
 
@@ -13,14 +14,19 @@ class PintaHudData {
     this.alive = 0,
     this.qualifyTarget = 0,
     this.phase = RoundPhase.countdown,
+    this.variant = PintaVariant.clasica,
+    this.roundDuration = 75,
+    this.spectatingName,
   });
 
+  /// [local] es null cuando el humano ya no participa del torneo.
   factory PintaHudData.fromRound(
     RoundController round,
-    PintaPlayerState local,
-  ) {
+    PintaPlayerState? local, {
+    String? spectatingName,
+  }) {
     final HudRole role;
-    if (local.isEliminated) {
+    if (local == null || local.isEliminated) {
       role = HudRole.eliminado;
     } else if (local.isIt) {
       role = HudRole.laLlevas;
@@ -31,14 +37,20 @@ class PintaHudData {
     }
     return PintaHudData(
       role: role,
-      health: local.health,
+      health: local?.health ?? 0,
       timeRemaining: round.timeRemaining,
       countdownRemaining: round.countdownRemaining,
       alive: round.aliveCount,
       qualifyTarget: round.qualifyTarget,
       phase: round.phase,
+      variant: round.mode.config.variant,
+      roundDuration: round.mode.config.roundDurationSec,
+      spectatingName: spectatingName,
     );
   }
+
+  /// Segundos en que se muestra "¡YA!" al empezar la ronda.
+  static const double goBannerSec = 0.8;
 
   final HudRole role;
   final double health;
@@ -47,7 +59,16 @@ class PintaHudData {
   final int alive;
   final int qualifyTarget;
   final RoundPhase phase;
+  final PintaVariant variant;
+  final double roundDuration;
+
+  /// Nombre del jugador que sigue la cámara cuando el humano mira.
+  final String? spectatingName;
 
   bool get localQualified =>
       phase == RoundPhase.finished && role != HudRole.eliminado;
+
+  bool get showGoBanner =>
+      phase == RoundPhase.playing &&
+      timeRemaining > roundDuration - goBannerSec;
 }

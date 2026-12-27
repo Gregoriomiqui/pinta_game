@@ -132,10 +132,7 @@ void main() {
       expect(r.eliminationOrder, hasLength(1));
       expect(r.aliveCount, 3);
       expect(r.phase, RoundPhase.playing);
-      expect(
-        r.players.where((p) => p.isIt && !p.isEliminated),
-        hasLength(1),
-      );
+      expect(r.players.where((p) => p.isIt && !p.isEliminated), hasLength(1));
     });
 
     test('la ronda termina apenas los vivos igualan el cupo', () {
@@ -201,10 +198,7 @@ void main() {
       expect(r.phase, RoundPhase.finished);
       expect(r.timeRemaining, 0);
       expect(r.result!.eliminatedIds, [it.id, libres[1].id]);
-      expect(
-        r.result!.qualifiedIds.toSet(),
-        {libres[0].id, libres[2].id},
-      );
+      expect(r.result!.qualifiedIds.toSet(), {libres[0].id, libres[2].id});
     });
 
     test('con más perseguidores que cupos a eliminar cae el de menos vida', () {
