@@ -21,6 +21,14 @@ class PintaPlayerState {
   TeamId team = TeamId.ninguno;
   bool hasBall = false;
 
+  /// Power-ups: multiplicador de velocidad y cuánto le queda.
+  double speedModifier = 1;
+  double speedEffectTimer = 0;
+
+  /// Power-ups: el escudo absorbe un toque mientras dure.
+  bool hasShield = false;
+  double shieldTimer = 0;
+
   double immunityTimer = 0;
   double boliRemaining = 0;
   double boliCooldown = 0;

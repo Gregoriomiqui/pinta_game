@@ -25,12 +25,18 @@ class PlayerComponent extends PositionComponent {
   static const double diveDurationSec = 0.28;
   static const double diveCooldownSec = 1.6;
   static const double diveSpeedFactor = 1.9;
+  static const double knockbackSpeed = 420;
+  static const double knockbackSec = 0.2;
 
   static const Color _itColor = Color(0xFFE53935);
   static const Color _itRingColor = Color(0x73FF5252);
   static const Color _safeRingColor = Color(0x9940C4FF);
   static const Color _attackerRingColor = Color(0xCCFB8C00);
   static const Color _defenderRingColor = Color(0xCC66BB6A);
+  static const Color _shieldFill = Color(0x3329B6F6);
+  static const Color _shieldEdge = Color(0xCC29B6F6);
+  static const Color _boostColor = Color(0xCCFFB300);
+  static const Color _slowColor = Color(0xCC6D4C41);
   static const Color _frozenColor = Color(0xFFB3E5FC);
   static const Color _frozenRingColor = Color(0xFFE1F5FE);
   static const Color _shadowColor = Color(0x40000000);
@@ -55,6 +61,9 @@ class PlayerComponent extends PositionComponent {
   double _diveTimer = 0;
   double _diveCooldown = 0;
   final Vector2 _diveDir = Vector2(1, 0);
+  bool _diveHit = false;
+  double _knockTimer = 0;
+  final Vector2 _knockVelocity = Vector2.zero();
   final Vector2 _facing = Vector2(1, 0);
 
   double _walkPhase = 0;
@@ -76,8 +85,28 @@ class PlayerComponent extends PositionComponent {
 
   bool get isAirborne => zHeight > 0;
   bool get isDiving => _diveTimer > 0;
+  bool get isKnockedBack => _knockTimer > 0;
+
+  /// True si está en un dive que todavía no empujó a nadie.
+  bool get canKnockBack =>
+      isDiving && !_diveHit && !state.isEliminated && !state.isFrozen;
+
+  void markDiveHit() => _diveHit = true;
+
+  /// Empujón hacia [direction] (magnitud 1). Corta el dive en curso.
+  void applyKnockback(Vector2 direction) {
+    if (state.isEliminated || state.isFrozen) return;
+    _knockVelocity
+      ..setFrom(direction)
+      ..scale(knockbackSpeed);
+    _knockTimer = knockbackSec;
+    _diveTimer = 0;
+    _scaleX = 0.8;
+    _scaleY = 1.2;
+  }
 
   double get speedMultiplier =>
+      state.speedModifier *
       (state.isIt ? config.taggerSpeedMultiplier : 1.0) *
       (state.immunityTimer > 0 ? config.escapeBoostMultiplier : 1.0);
 
@@ -90,7 +119,10 @@ class PlayerComponent extends PositionComponent {
   }
 
   bool triggerDive() {
-    if (state.isEliminated || state.isFrozen || _diveCooldown > 0) {
+    if (state.isEliminated ||
+        state.isFrozen ||
+        _diveCooldown > 0 ||
+        _knockTimer > 0) {
       return false;
     }
     if (moveInput.length2 > 0.0001) {
@@ -102,6 +134,7 @@ class PlayerComponent extends PositionComponent {
     }
     _diveTimer = diveDurationSec;
     _diveCooldown = diveCooldownSec;
+    _diveHit = false;
     _scaleX = 1.32;
     _scaleY = 0.72;
     return true;
@@ -116,6 +149,7 @@ class PlayerComponent extends PositionComponent {
     }
     if (state.isFrozen) {
       velocity.setZero();
+      _knockTimer = 0;
       zHeight = 0;
       _zVelocity = 0;
       _diveTimer = 0;
@@ -129,7 +163,14 @@ class PlayerComponent extends PositionComponent {
     _updateJump(dt);
     _updateSquash(dt);
 
-    if (_diveTimer > 0) {
+    if (_knockTimer > 0) {
+      // El empujón se apaga a medida que pasa el tiempo.
+      final t = _knockTimer / knockbackSec;
+      _knockTimer = max(0.0, _knockTimer - dt);
+      velocity
+        ..setFrom(_knockVelocity)
+        ..scale(t);
+    } else if (_diveTimer > 0) {
       _diveTimer -= dt;
       velocity
         ..setFrom(_diveDir)
@@ -252,12 +293,50 @@ class PlayerComponent extends PositionComponent {
 
     canvas.restore();
 
+    _renderPowerUps(canvas, center);
+
     _namePaint.render(
       canvas,
       displayName,
       Vector2(size.x / 2, -6 - zHeight * 0.4),
       anchor: Anchor.bottomCenter,
     );
+  }
+
+  void _renderPowerUps(Canvas canvas, Offset center) {
+    final lifted = center - Offset(0, zHeight * 0.4);
+    if (state.hasShield) {
+      // Burbuja; parpadea en el último segundo.
+      final fading = state.shieldTimer < 1 && (_blinkClock * 8).floor().isOdd;
+      if (!fading) {
+        canvas.drawCircle(
+          lifted,
+          bodyRadius + 10,
+          Paint()..color = _shieldFill,
+        );
+        _drawRing(canvas, lifted, bodyRadius + 10, _shieldEdge, 2);
+      }
+    }
+    if (state.speedModifier != 1 && state.speedEffectTimer > 0) {
+      final boosted = state.speedModifier > 1;
+      final paint = Paint()
+        ..color = boosted ? _boostColor : _slowColor
+        ..strokeWidth = 3
+        ..strokeCap = StrokeCap.round;
+      // Rayitas detrás del jugador (turbo) o gotas a los pies (lento).
+      if (boosted && velocity.length2 > 100) {
+        final back = Offset(-_facing.x, -_facing.y);
+        final side = Offset(-_facing.y, _facing.x);
+        for (final k in [-1.0, 0.0, 1.0]) {
+          final start = lifted + back * (bodyRadius + 4) + side * (k * 8);
+          canvas.drawLine(start, start + back * 12, paint);
+        }
+      } else if (!boosted) {
+        for (final dx in [-12.0, 0.0, 12.0]) {
+          canvas.drawCircle(center + Offset(dx, bodyRadius + 2), 3, paint);
+        }
+      }
+    }
   }
 
   void _drawRing(

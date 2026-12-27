@@ -7,6 +7,7 @@ import 'modes/congelada_mode.dart';
 import 'modes/mitosis_mode.dart';
 import 'pinta_config.dart';
 import 'pinta_player_state.dart';
+import 'power_ups.dart';
 
 /// Reglas de una variante de la pinta. Esta clase implementa la pinta
 /// clásica; cada variante distinta la extiende y cambia lo que necesita.
@@ -28,9 +29,19 @@ class PintaModeController {
   /// Informa que [a] y [b] se están tocando. Devuelve true si cambió algo.
   bool handleContact(PintaPlayerState a, PintaPlayerState b) {
     if (identical(a, b)) return false;
-    if (canTag(a) && b.canBeTagged) return applyTag(tagger: a, target: b);
-    if (canTag(b) && a.canBeTagged) return applyTag(tagger: b, target: a);
+    if (canTag(a) && b.canBeTagged) return tag(tagger: a, target: b);
+    if (canTag(b) && a.canBeTagged) return tag(tagger: b, target: a);
     return false;
+  }
+
+  /// Una pinta válida: si el tocado tiene escudo lo gasta y no pasa nada
+  /// más; si no, se aplican las reglas de la variante ([applyTag]).
+  bool tag({
+    required PintaPlayerState tagger,
+    required PintaPlayerState target,
+  }) {
+    if (absorbWithShield(target)) return false;
+    return applyTag(tagger: tagger, target: target);
   }
 
   bool canTag(PintaPlayerState p) => p.isIt && !p.isEliminated;
@@ -69,6 +80,7 @@ class PintaModeController {
   void updatePlayer(PintaPlayerState p, double dt) {
     if (p.isEliminated) return;
 
+    tickPowerUps(p, dt);
     if (p.immunityTimer > 0) {
       p.immunityTimer = max(0.0, p.immunityTimer - dt);
     }
@@ -87,6 +99,7 @@ class PintaModeController {
         p.health = 0;
         p.isIt = false;
         p.isEliminated = true;
+        clearPowerUps(p);
       }
     }
   }
