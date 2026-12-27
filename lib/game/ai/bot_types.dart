@@ -37,7 +37,12 @@ class BotDecision {
 
 /// Lo que el bot sabe de la variante y del mundo, además de los jugadores.
 class BotContext {
-  const BotContext({this.canRescue = true, this.safeSpot, this.looseBall});
+  const BotContext({
+    this.canRescue = true,
+    this.safeSpot,
+    this.looseBall,
+    this.powerUp,
+  });
 
   /// Pinta congelada: tocar a un compañero congelado lo salva.
   final bool canRescue;
@@ -48,6 +53,9 @@ class BotContext {
 
   /// Pinta con balón: dónde está el balón si nadie lo lleva.
   final Vector2? looseBall;
+
+  /// Power-up útil más cercano (no trampas), o null si no hay.
+  final Vector2? powerUp;
 }
 
 /// Lo que un bot sabe de otro jugador.

@@ -149,6 +149,17 @@ class _RoleCard extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(label, style: _textStyle(18)),
+          if (data.hasShield || data.speedModifier != 1) ...[
+            const SizedBox(height: 4),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (data.hasShield) const _Chip('ESCUDO'),
+                if (data.speedModifier > 1) const _Chip('TURBO'),
+                if (data.speedModifier < 1) const _Chip('LENTO'),
+              ],
+            ),
+          ],
           const SizedBox(height: 6),
           SizedBox(
             width: 150,
@@ -215,6 +226,25 @@ class _ColorBanner extends StatelessWidget {
         style: _textStyle(20)
             .copyWith(color: dark ? const Color(0xFF263238) : null),
       ),
+    );
+  }
+}
+
+class _Chip extends StatelessWidget {
+  const _Chip(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(right: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: const Color(0x55000000),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(text, style: _textStyle(12)),
     );
   }
 }

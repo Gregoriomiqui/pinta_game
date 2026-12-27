@@ -13,8 +13,8 @@ class CongeladaMode extends PintaModeController {
   @override
   bool handleContact(PintaPlayerState a, PintaPlayerState b) {
     if (identical(a, b)) return false;
-    if (canTag(a) && b.canBeTagged) return applyTag(tagger: a, target: b);
-    if (canTag(b) && a.canBeTagged) return applyTag(tagger: b, target: a);
+    if (canTag(a) && b.canBeTagged) return tag(tagger: a, target: b);
+    if (canTag(b) && a.canBeTagged) return tag(tagger: b, target: a);
     if (_canRescue(a) && _isRescuable(b)) return _unfreeze(b);
     if (_canRescue(b) && _isRescuable(a)) return _unfreeze(a);
     return false;

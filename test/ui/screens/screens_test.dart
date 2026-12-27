@@ -19,6 +19,26 @@ void main() {
     expect(jugar, 1);
   });
 
+  testWidgets('inicio: el botón de sonido alterna', (tester) async {
+    var toques = 0;
+    await tester.pumpWidget(
+      envolver(HomeScreen(onPlay: () {}, onToggleSound: () => toques++)),
+    );
+    expect(find.byIcon(Icons.volume_up), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.volume_up));
+    expect(toques, 1);
+
+    await tester.pumpWidget(
+      envolver(HomeScreen(onPlay: () {}, soundOn: false, onToggleSound: () {})),
+    );
+    expect(find.byIcon(Icons.volume_off), findsOneWidget);
+  });
+
+  testWidgets('inicio: sin sonido configurado no hay botón', (tester) async {
+    await tester.pumpWidget(envolver(HomeScreen(onPlay: () {})));
+    expect(find.byIcon(Icons.volume_up), findsNothing);
+  });
+
   group('ruleta', () {
     for (final variante in PintaVariant.values) {
       testWidgets('se detiene en ${variante.name} y avisa una vez', (

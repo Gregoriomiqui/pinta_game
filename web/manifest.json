@@ -1,11 +1,11 @@
 {
-    "name": "pinta_game",
-    "short_name": "pinta_game",
+    "name": "La Pinta",
+    "short_name": "La Pinta",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
     "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "description": "La pinta: party game de persecución con torneo de 16 jugadores.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

@@ -12,6 +12,7 @@ import 'package:flutter/widgets.dart' show KeyEventResult;
 
 import '../ui/hud/pinta_hud_data.dart';
 import 'ai/bot_driver.dart';
+import 'audio/sound_manager.dart';
 import 'ai/bot_personalities.dart';
 import 'ai/bot_types.dart';
 import 'ai/pinta_bot_brain.dart';
@@ -19,15 +20,20 @@ import 'arena/arena_definition.dart';
 import 'arena/color_tile_grid.dart';
 import 'components/arena_component.dart';
 import 'components/ball_component.dart';
+import 'components/collectible_component.dart';
 import 'components/player_component.dart';
 import 'core/pinta_config.dart';
 import 'core/pinta_mode_controller.dart';
 import 'core/pinta_player_state.dart';
+import 'core/power_ups.dart';
 import 'core/round_controller.dart';
 import 'core/tournament_controller.dart';
 import 'input/input_mixer.dart';
 import 'participant.dart';
+import 'effects/vfx_factory.dart';
+import 'systems/collectible_spawner.dart';
 import 'systems/match_systems.dart';
+import 'systems/push_system.dart';
 
 typedef RoundFinishedCallback = void Function(
   RoundResult result,
@@ -43,9 +49,12 @@ class PintaGame extends FlameGame with KeyboardEvents {
     ArenaDefinition? arena,
     Random? rng,
     this.onRoundFinished,
+    SoundManager? sound,
+    this.powerUpsEnabled = true,
   }) : participants = participants ?? defaultParticipants(playerCount),
        arena = arena ?? ArenaDefinition.forVariant(config.variant),
        _rng = rng ?? Random(),
+       sound = sound ?? SoundManager(backend: const SilentAudioBackend()),
        super(
          camera: CameraComponent.withFixedResolution(
            width: viewWidth,
@@ -65,6 +74,28 @@ class PintaGame extends FlameGame with KeyboardEvents {
 
   /// Se llama una sola vez, cuando la ronda termina.
   final RoundFinishedCallback? onRoundFinished;
+
+  final SoundManager sound;
+
+  /// Si aparecen power-ups en la arena.
+  final bool powerUpsEnabled;
+
+  late final VfxFactory vfx = VfxFactory(rng: Random(_rng.nextInt(1 << 31)));
+  CollectibleSpawner? _spawner;
+
+  /// Power-ups que están en el suelo.
+  final List<CollectibleComponent> collectibles = [];
+
+  /// Power-ups que aparecieron en la ronda.
+  int powerUpsSpawned = 0;
+
+  /// Pone un power-up en el suelo.
+  void dropCollectible(CollectibleSpot spot) {
+    final c = CollectibleComponent(spot);
+    collectibles.add(c);
+    powerUpsSpawned++;
+    world.add(c);
+  }
 
   final ValueNotifier<PintaHudData> hud = ValueNotifier(const PintaHudData());
   final List<PlayerComponent> players = [];
@@ -164,6 +195,13 @@ class PintaGame extends FlameGame with KeyboardEvents {
       world.add(b);
     }
 
+    if (powerUpsEnabled) {
+      _spawner = CollectibleSpawner(
+        arena: arena,
+        rng: Random(_rng.nextInt(1 << 31)),
+      );
+    }
+
     joystick = JoystickComponent(
       knob: CircleComponent(
         radius: 24,
@@ -187,7 +225,8 @@ class PintaGame extends FlameGame with KeyboardEvents {
   }
 
   void jump() {
-    if (round.phase == RoundPhase.playing) localPlayer?.triggerJump();
+    if (round.phase != RoundPhase.playing) return;
+    if (localPlayer?.triggerJump() ?? false) sound.play(GameSound.jump);
   }
 
   /// Dive, o pase si el humano lleva el balón.
@@ -207,15 +246,18 @@ class PintaGame extends FlameGame with KeyboardEvents {
       );
       return;
     }
-    local.triggerDive();
+    if (local.triggerDive()) sound.play(GameSound.dive);
   }
 
   /// Pinta con balón: [passer] lanza el balón hacia [target].
   void passBall(PlayerComponent passer, Vector2 target) {
     final b = ball;
     if (b == null || !identical(b.carrier, passer)) return;
+    final from = b.position.clone();
     b.passTowards(target);
     passer.state.hasBall = false;
+    world.add(vfx.passBurst(from, b.velocity));
+    sound.play(GameSound.pass);
   }
 
   bool _isReceiver(PlayerComponent p) =>
@@ -262,6 +304,10 @@ class PintaGame extends FlameGame with KeyboardEvents {
     final grid = colorGrid;
     final b = ball;
     final looseBall = b != null && b.isLoose ? b.position : null;
+    final helpful = [
+      for (final c in collectibles)
+        if (c.type != PowerUpType.slowTrap) c.position,
+    ];
     for (final bot in _bots) {
       final safeSpot = grid != null && cycle != null
           ? grid.nearestTileCenter(bot.player.position, cycle.current)
@@ -275,12 +321,17 @@ class PintaGame extends FlameGame with KeyboardEvents {
           canRescue: canRescue,
           safeSpot: safeSpot,
           looseBall: looseBall,
+          powerUp: _nearest(bot.player.position, helpful),
         ),
         onPass: passBall,
       );
     }
 
     super.update(dt);
+    sound.update(dt);
+
+    if (playing) applyDiveKnockback(players);
+    separatePlayers(players);
 
     // Antes de avanzar la ronda: quien cae eliminado este frame ya quedó
     // dentro de la arena.
@@ -304,12 +355,36 @@ class PintaGame extends FlameGame with KeyboardEvents {
     updateSafeColors(players, grid, cycle);
 
     if (round.phase == RoundPhase.playing) {
+      final shielded = {
+        for (final p in players)
+          if (p.state.hasShield) p,
+      };
       for (final contact in detectTags(players, round)) {
-        if (!contact.isTag) continue;
+        final at = contact.target.position;
+        if (!contact.isTag) {
+          world.add(vfx.pickupSparkle(at, const Color(0xFFB3E5FC)));
+          continue;
+        }
         tagCount++;
         roundStats[contact.actor.state.id]!.tagsGiven++;
+        world.add(vfx.tagBurst(at, const Color(0xFFE53935)));
+        sound.play(GameSound.tag);
       }
+      // Escudos que se rompieron con un toque (no por tiempo).
+      for (final p in shielded) {
+        if (!p.state.hasShield && p.state.immunityTimer > 0) {
+          world.add(vfx.tagBurst(p.position, powerUpColor(PowerUpType.shield)));
+          sound.play(GameSound.tag, volumeScale: 0.5);
+        }
+      }
+
+      final wasInBoli = local?.state.isInBoli ?? false;
       updateBoli(players, arena, round);
+      if (!wasInBoli && (local?.state.isInBoli ?? false)) {
+        sound.play(GameSound.boli);
+      }
+
+      _updateCollectibles(dt.clamp(0.0, RoundController.maxStepSec).toDouble());
     }
 
     if (isSpectating && _cameraTarget.state.isEliminated) spectateNext();
@@ -325,6 +400,45 @@ class PintaGame extends FlameGame with KeyboardEvents {
       _hudTimer = 0;
       _refreshHud();
     }
+  }
+
+  void _updateCollectibles(double dt) {
+    final spawner = _spawner;
+    if (spawner == null) return;
+
+    final spot = spawner.update(dt, [for (final c in collectibles) c.spot]);
+    if (spot != null) dropCollectible(spot);
+
+    const reachSq =
+        CollectibleComponent.pickupRadius * CollectibleComponent.pickupRadius;
+    for (final c in List.of(collectibles)) {
+      for (final p in players) {
+        final s = p.state;
+        if (s.isEliminated || s.isFrozen) continue;
+        if (p.zHeight > maxTagHeightGap) continue;
+        if (p.position.distanceToSquared(c.position) > reachSq) continue;
+
+        applyPowerUp(s, c.type);
+        collectibles.remove(c);
+        c.removeFromParent();
+        world.add(vfx.pickupSparkle(c.position, powerUpColor(c.type)));
+        sound.play(GameSound.pickup);
+        break;
+      }
+    }
+  }
+
+  static Vector2? _nearest(Vector2 from, List<Vector2> points) {
+    Vector2? best;
+    var bestDistSq = double.infinity;
+    for (final p in points) {
+      final d = from.distanceToSquared(p);
+      if (d < bestDistSq) {
+        bestDistSq = d;
+        best = p;
+      }
+    }
+    return best;
   }
 
   void _refreshHud() {

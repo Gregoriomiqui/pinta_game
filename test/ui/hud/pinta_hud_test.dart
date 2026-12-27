@@ -445,4 +445,29 @@ void main() {
       expect(d.team, players[0].team);
     });
   });
+
+  testWidgets('muestra los power-ups activos', (tester) async {
+    await mostrar(
+      tester,
+      const PintaHudData(
+        phase: RoundPhase.playing,
+        hasShield: true,
+        speedModifier: 1.5,
+      ),
+    );
+    expect(find.text('ESCUDO'), findsOneWidget);
+    expect(find.text('TURBO'), findsOneWidget);
+    expect(find.text('LENTO'), findsNothing);
+  });
+
+  test('fromRound solo informa la velocidad mientras dura', () {
+    final players = List.generate(4, (i) => PintaPlayerState(id: 'p$i'));
+    final round = crearRonda(players);
+    players[0]
+      ..speedModifier = 0.5
+      ..speedEffectTimer = 2;
+    expect(PintaHudData.fromRound(round, players[0]).speedModifier, 0.5);
+    players[0].speedEffectTimer = 0;
+    expect(PintaHudData.fromRound(round, players[0]).speedModifier, 1);
+  });
 }

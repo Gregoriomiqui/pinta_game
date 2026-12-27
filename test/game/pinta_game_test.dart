@@ -3,14 +3,27 @@ import 'dart:math';
 import 'package:flame_test/flame_test.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pinta_game/game/arena/arena_definition.dart';
+import 'package:pinta_game/game/audio/sound_manager.dart';
 import 'package:pinta_game/game/components/player_component.dart';
 import 'package:pinta_game/game/core/pinta_config.dart';
 import 'package:pinta_game/game/core/pinta_player_state.dart';
+import 'package:pinta_game/game/core/power_ups.dart';
 import 'package:pinta_game/game/core/round_controller.dart';
 import 'package:pinta_game/game/core/tournament_controller.dart';
 import 'package:pinta_game/game/participant.dart';
 import 'package:pinta_game/game/pinta_game.dart';
+import 'package:pinta_game/game/systems/collectible_spawner.dart';
 import 'package:pinta_game/ui/hud/pinta_hud_data.dart';
+
+class SonidosAnotados implements AudioBackend {
+  final played = <String>[];
+
+  @override
+  Future<void> preload(List<String> files) async {}
+
+  @override
+  void play(String file, double volume) => played.add(file);
+}
 
 void simular(PintaGame game, double segundos) {
   final pasos = (segundos / 0.05).ceil();
@@ -314,6 +327,65 @@ void main() {
       game.dive();
       expect(ball.isLoose, isTrue);
       expect(local.isDiving, isFalse);
+    },
+  );
+
+  testWithGame<PintaGame>(
+    'aparece un power-up a los 6 s de juego',
+    () => PintaGame(rng: Random(4)),
+    (game) async {
+      await game.ready();
+      simular(game, 3 + 5.9);
+      expect(game.powerUpsSpawned, 0);
+      simular(game, 0.2);
+      expect(game.powerUpsSpawned, 1);
+    },
+  );
+
+  testWithGame<PintaGame>(
+    'quien pasa encima de un power-up lo recoge',
+    () => PintaGame(rng: Random(4)),
+    (game) async {
+      await game.ready();
+      simular(game, 3.1);
+      final local = game.localPlayer!;
+      game.dropCollectible(
+        CollectibleSpot(PowerUpType.shield, local.position.clone()),
+      );
+      await game.ready();
+      final c = game.collectibles.single;
+
+      game.update(0.02);
+      await game.ready();
+
+      expect(game.collectibles, isNot(contains(c)));
+      expect(c.isMounted, isFalse);
+      expect(local.state.hasShield, isTrue);
+    },
+  );
+
+  testWithGame<PintaGame>(
+    'sin power-ups no aparece ninguno',
+    () => PintaGame(rng: Random(4), powerUpsEnabled: false),
+    (game) async {
+      await game.ready();
+      simular(game, 20);
+      expect(game.collectibles, isEmpty);
+    },
+  );
+
+  final sonidos = SonidosAnotados();
+  testWithGame<PintaGame>(
+    'el salto del humano suena',
+    () => PintaGame(
+      rng: Random(1),
+      sound: SoundManager(backend: sonidos),
+    ),
+    (game) async {
+      await game.ready();
+      simular(game, 3.1);
+      game.jump();
+      expect(sonidos.played, contains('jump.wav'));
     },
   );
 }

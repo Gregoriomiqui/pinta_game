@@ -24,6 +24,8 @@ class PintaHudData {
     this.colorPhase,
     this.colorPhaseRemaining = 0,
     this.defendersLeft = 0,
+    this.hasShield = false,
+    this.speedModifier = 1,
   });
 
   /// [local] es null cuando el humano ya no participa del torneo.
@@ -69,6 +71,10 @@ class PintaHudData {
                 p.team == TeamId.defensores && !p.isEliminated && !p.isFrozen,
           )
           .length,
+      hasShield: local?.hasShield ?? false,
+      speedModifier: (local?.speedEffectTimer ?? 0) > 0
+          ? local!.speedModifier
+          : 1,
     );
   }
 
@@ -100,6 +106,10 @@ class PintaHudData {
 
   /// Pinta con balón: defensores que siguen en juego.
   final int defendersLeft;
+
+  /// Power-ups activos del humano.
+  final bool hasShield;
+  final double speedModifier;
 
   bool get localQualified =>
       phase == RoundPhase.finished && role != HudRole.eliminado;

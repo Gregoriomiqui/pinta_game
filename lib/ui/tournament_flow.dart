@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flame/game.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../game/audio/sound_manager.dart';
 import '../game/core/pinta_config.dart';
 import '../game/core/round_controller.dart';
 import '../game/core/tournament_controller.dart';
@@ -29,6 +30,7 @@ class TournamentFlow extends StatefulWidget {
     this.configFor = defaultConfigFor,
     this.resultDelay = const Duration(seconds: 2),
     this.rng,
+    this.sound,
   });
 
   final int participantCount;
@@ -37,6 +39,9 @@ class TournamentFlow extends StatefulWidget {
   /// Pausa entre el fin de la ronda y la pantalla de resultados.
   final Duration resultDelay;
   final Random? rng;
+
+  /// Sonidos de las rondas. Null: sin sonido ni botón para silenciar.
+  final SoundManager? sound;
 
   @override
   State<TournamentFlow> createState() => _TournamentFlowState();
@@ -95,6 +100,7 @@ class _TournamentFlowState extends State<TournamentFlow> {
         config: widget.configFor(variant),
         rng: Random(_rng.nextInt(1 << 31)),
         onRoundFinished: _onRoundFinished,
+        sound: widget.sound,
       );
       _phase = FlowPhase.playing;
     });
@@ -134,12 +140,21 @@ class _TournamentFlowState extends State<TournamentFlow> {
     });
   }
 
+  void _toggleSound() {
+    final s = widget.sound!;
+    setState(() => s.enabled = !s.enabled);
+  }
+
   Participant _byId(String id) => _participants.firstWhere((p) => p.id == id);
 
   @override
   Widget build(BuildContext context) {
     return switch (_phase) {
-      FlowPhase.home => HomeScreen(onPlay: _startTournament),
+      FlowPhase.home => HomeScreen(
+        onPlay: _startTournament,
+        soundOn: widget.sound?.enabled ?? false,
+        onToggleSound: widget.sound == null ? null : _toggleSound,
+      ),
       FlowPhase.roulette => ModeRouletteOverlay(
         key: ValueKey('roulette_${_tournament!.roundNumber}'),
         title:

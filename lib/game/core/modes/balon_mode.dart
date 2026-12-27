@@ -45,8 +45,8 @@ class BalonMode extends PintaModeController {
   @override
   bool handleContact(PintaPlayerState a, PintaPlayerState b) {
     if (identical(a, b)) return false;
-    if (canTag(a) && _isTarget(b)) return applyTag(tagger: a, target: b);
-    if (canTag(b) && _isTarget(a)) return applyTag(tagger: b, target: a);
+    if (canTag(a) && _isTarget(b)) return tag(tagger: a, target: b);
+    if (canTag(b) && _isTarget(a)) return tag(tagger: b, target: a);
     return false;
   }
 

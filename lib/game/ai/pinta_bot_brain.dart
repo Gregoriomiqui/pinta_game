@@ -56,6 +56,7 @@ class PintaBotBrain {
   static const double passRange = 650;
   static const double passAdvantage = 150;
   static const double supportDistance = 110;
+  static const double powerUpRange = 350;
 
   final BotPersonality personality;
   final Random _rng;
@@ -344,6 +345,10 @@ class PintaBotBrain {
   }
 
   Vector2 _wander(Vector2 myPos, ArenaDefinition arena, double dt) {
+    final powerUp = _context.powerUp;
+    if (powerUp != null && myPos.distanceTo(powerUp) < powerUpRange) {
+      return powerUp - myPos;
+    }
     _wanderTimer -= dt;
     final target = _wanderTarget;
     if (target == null ||
